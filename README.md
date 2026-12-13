@@ -14,13 +14,14 @@ It is an independent student project, not affiliated with any bank.
 
 ## Features
 
-- [x] Detect Aadhaar (with Verhoeff checksum), PAN and passwords
+- [x] Detect Aadhaar (with Verhoeff checksum, space/hyphen formats, and order-number prefix filtering), PAN (case-insensitive) and passwords (`:`, `=`, `-`, `hai`/`is` connectors)
 - [x] Weighted risk score
 - [x] `POST /scan` API that never returns the raw values
 - [x] MongoDB scan history (`employeeId`, `risk`, `{ type, weight }` only) and `GET /risk` ranking
 - [ ] Encrypted storage (AES-256-GCM)
 - [x] Authentication and role-based access (`scanner` vs `admin`, JWT + Argon2 + login rate limiting)
 - [x] React dashboard (admin login + employee risk exposure table via Vite proxy)
+- [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
 - [ ] OCR for scanned KYC documents
 - [ ] Fix suggestions with human approval
 
@@ -31,6 +32,7 @@ npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set JWT_SECRET (min 32 chars) and MONGO_URI
 npm test
+node evaluate.js
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
