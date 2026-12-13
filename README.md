@@ -1,32 +1,34 @@
-# BlastRadius
+# BlastRadius KYC
 
-> **"If this employee account is compromised today, what customer data leaks?"**
+> If this employee account is compromised today, what customer data gets exposed?
 
-BlastRadius is a pre-breach Data Security Posture Management (DSPM) prototype designed around Indian banking & KYC workflows. Instead of waiting for a breach to discover what was sitting in mailboxes and shared drives, it scans accounts beforehand, scores exposure risk, maps downstream access, and guides safe, approval-gated remediation.
+BlastRadius KYC finds sensitive Indian KYC data sitting in mailboxes and scores the exposure, so it can be cleaned up **before** an account is compromised.
 
-> [!NOTE]
-> **Security Rule:** Raw PII (Aadhaar, PAN, phone numbers, credentials) is **never** returned by the API, stored in the database, or sent to an LLM. Only masked values (`XXXX-XXXX-9012`, `XXXXX1234X`), types, and locations are kept.
+**Status:** early development.
 
----
+## Why
 
-## What's Built (v0.1 — Current)
+In July 2026, Bank of Baroda said a compromised employee email account led to unauthorised access to certain data. This project explores how to reduce what any single account can expose.
 
-Right now, the repository contains the **Day 1 Scan API**:
+It is an independent student project, not affiliated with any bank.
 
-- **Stateless PII & Secret Scanner** ([scanner.js](scanner.js)):
-  - Detects Indian `AADHAAR` (weight `8`), `PAN` (weight `7`), `PHONE` (weight `4`), `IFSC` (weight `3`), and `PASSWORD` assignments (weight `9`).
-  - Masks all detected values before returning results.
-- **Express Scan Endpoint** ([server.js](server.js)):
-  - `POST /scan` accepts `{ "mails": ["..."] }` and returns `{ risk, findings }`.
+## Features
 
-### Quick Start (Current Prototype)
+- [ ] Detect Aadhaar (with Verhoeff checksum), PAN and passwords
+- [ ] Weighted risk score
+- [ ] `POST /scan` API that never returns the raw values
+- [ ] Encrypted storage (AES-256-GCM)
+- [ ] Authentication and role-based access
+- [ ] React dashboard
+- [ ] OCR for scanned KYC documents
+- [ ] Fix suggestions with human approval
+
+## Quick start
 
 ```bash
 npm install
-npm start
+node server.js
 ```
-
-Test the `/scan` endpoint:
 
 ```bash
 curl -X POST http://localhost:3000/scan \
@@ -34,50 +36,23 @@ curl -X POST http://localhost:3000/scan \
   -d '{"mails":["PAN ABCDE1234F"]}'
 ```
 
-Expected response (no raw PAN exposed):
+Expected response:
 
 ```json
-{
-  "risk": 7,
-  "findings": [
-    {
-      "type": "PAN",
-      "weight": 7,
-      "masked": "XXXXX1234X",
-      "mailIndex": 0
-    }
-  ]
-}
+{ "risk": 7, "findings": [{ "type": "PAN", "weight": 7 }] }
 ```
 
----
+## Tech stack
 
-## Planned Architecture & Roadmap
+Current: Node.js, Express.
+Planned: MongoDB, React, Redis + BullMQ, Tesseract OCR, LLM with RAG, Docker.
 
-The full MERN + AI system will be built incrementally on top of this scanner:
+## Limitations
 
-- [ ] **Week 1–2:** Synthetic Indian banking mailbox & KYC dataset generator + precision/recall evaluation suite (including tricky edge cases like `pwd - abc123`).
-- [ ] **Week 3–4:** MongoDB storage (masked metadata & encrypted locations), Express REST API, authentication & RBAC.
-- [ ] **Week 5–6:** React dashboard showing per-employee blast radius scores and exposure graphs (files/systems reachable from an account).
-- [ ] **Week 7–8:** Background scanning pipeline with Redis + BullMQ and Tesseract OCR for scanned Indian KYC documents (Hindi + English).
-- [ ] **Week 9–10:** Policy RAG (LangChain.js + MongoDB Vector Search) for retention-policy-backed remediation plans, human-in-the-loop fix approvals, re-scan verification, and Docker deployment.
+- Pattern matching misses reworded or obfuscated secrets and can raise false positives.
+- Risk weights are assumptions and have not been validated.
+- This does not prevent account compromise. MFA and monitoring are still needed.
 
----
+## Data safety
 
-## Tech Stack (Target)
-
-| Layer | Technology | Status |
-| :--- | :--- | :--- |
-| API & Scanner | Node.js, Express | Built (v0.1) |
-| Database | MongoDB | Planned |
-| Background Queue | Redis, BullMQ | Planned |
-| Scanned KYC OCR | Tesseract OCR | Planned |
-| Policy RAG & Fixes | LangChain.js, MongoDB Vector Search, LLM API | Planned |
-| Frontend Dashboard | React | Planned |
-| Deployment | Docker | Planned |
-
----
-
-## Disclaimer
-
-This project uses **only synthetic / dummy data** (fake employees, fake mailboxes, fake Aadhaar/PAN strings) for demonstration and testing. Never scan, download, or use real leaked breach data.
+Use **synthetic data only**. Never add real customer data or leaked breach data to this repository, its tests or issues.
