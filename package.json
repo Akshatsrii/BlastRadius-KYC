@@ -1,0 +1,12 @@
+{
+  "name": "blastradius",
+  "version": "0.1.0",
+  "description": "Pre-breach sensitive data exposure scanner and blast radius analyzer for employee accounts",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
