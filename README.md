@@ -11,38 +11,33 @@ BlastRadius is a pre-breach Data Security Posture Management (DSPM) prototype de
 
 ## What's Built (v0.1 — Current)
 
-Right now, the repository contains the **Scan API, Unit Tests & MongoDB Persistence**:
+Right now, the repository contains the **Authenticated Scan API, RBAC, Unit Tests & MongoDB Persistence**:
 
 - [x] **Stateless PII & Secret Scanner** ([scanner.js](scanner.js)):
-  - Detects Indian `AADHAAR` (weight `8`, ignores plain order/reference numbers), `PAN` (weight `7`), `PHONE` (weight `4`), `IFSC` (weight `3`), and `PASSWORD` (`:`, `=`, `-` formats, weight `9`).
-  - Deduplicates repeated findings across inputs using one-way hashes and masks all detected values before returning results.
-- [x] **Express API & MongoDB Storage** ([server.js](server.js), [models/Scan.js](models/Scan.js)):
-  - `POST /scan` accepts `{ "employeeId": "emp-1", "mails": ["..."] }`, returns `{ risk, findings }`, and stores **only** `employeeId`, `risk`, and finding `{ type, weight }` in MongoDB (never raw mail text or PII).
-  - `GET /risk` returns each employee's latest risk score sorted highest-risk first.
-- [x] **Scanner Unit Tests** ([scanner.test.js](scanner.test.js)):
-  - Verified with `node --test` (PAN detection, order-number false-positive avoidance, cross-mail deduplication, and `pwd - ...` detection).
+  - Detects Verhoeff-validated `AADHAAR` (weight `10`), `PAN` (weight `7`), and `PASSWORD` (`:`, `=`, `-` formats, weight `15`).
+  - Deduplicates repeated findings across inputs and returns **only** `{ type, weight }` — raw values are never returned or stored.
+- [x] **JWT Auth, Argon2 & Role-Based Access Control** ([app.js](app.js), [models/User.js](models/User.js), [seed.js](seed.js)):
+  - `POST /login` with Argon2id password verification and rate limiting (10 req / 15 min), returning a 1h HS256 JWT.
+  - `POST /scan` restricted to `scanner` role (`401` if unauthenticated, `403` if wrong role).
+  - `GET /risk` restricted to `admin` role, returning each employee's latest risk score sorted highest-risk first.
+- [x] **MongoDB Storage** ([server.js](server.js), [models/Scan.js](models/Scan.js)):
+  - Persists **only** `employeeId`, `risk`, and finding `{ type, weight }` (never raw mail text or PII).
+- [x] **Tests** ([app.test.js](app.test.js), [scanner.test.js](scanner.test.js)):
+  - Verified with `npm test` (`node --test`): scanner edge cases, `401`/`403` role guards, and zero raw-PII leak checks.
 
 ### Quick Start (Current Prototype)
 
 ```bash
 npm install
-cp .env.example .env   # add your MongoDB Atlas MONGO_URI (or use local MongoDB)
+cp .env.example .env   # set JWT_SECRET (min 32 chars) and MONGO_URI
+npm test
+node seed.js scanner1 MyLongPass123 scanner
+node seed.js admin1 MyLongPass456 admin
 npm start
 ```
 
-Test the `/scan` endpoint:
-
-```bash
-curl -X POST http://127.0.0.1:3000/scan \
-  -H "Content-Type: application/json" \
-  -d '{"employeeId":"emp-1","mails":["PAN ABCDE1234F"]}'
-```
-
-Check per-employee risk rankings:
-
-```bash
-curl http://127.0.0.1:3000/risk
-```
+1. Login as `scanner1` (`POST /login`) → use token on `POST /scan` (`{ "employeeId": "emp-1", "mails": ["PAN ABCDE1234F"] }`).
+2. Login as `admin1` (`POST /login`) → use token on `GET /risk` to view ranked employee risk scores.
 
 Expected response (no raw PAN exposed):
 
