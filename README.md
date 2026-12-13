@@ -20,7 +20,7 @@ It is an independent student project, not affiliated with any bank.
 - [x] MongoDB scan history (`employeeId`, `risk`, `{ type, weight }` only) and `GET /risk` ranking
 - [ ] Encrypted storage (AES-256-GCM)
 - [x] Authentication and role-based access (`scanner` vs `admin`, JWT + Argon2 + login rate limiting)
-- [ ] React dashboard
+- [x] React dashboard (admin login + employee risk exposure table via Vite proxy)
 - [ ] OCR for scanned KYC documents
 - [ ] Fix suggestions with human approval
 
@@ -28,11 +28,18 @@ It is an independent student project, not affiliated with any bank.
 
 ```bash
 npm install
+cd client && npm install && cd ..
 cp .env.example .env   # set JWT_SECRET (min 32 chars) and MONGO_URI
 npm test
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
+```
+
+In a second terminal, start the React dashboard:
+
+```bash
+cd client && npm run dev
 ```
 
 1. Login as `scanner1` (`POST /login`) to get a bearer token.
@@ -51,12 +58,12 @@ Expected response:
 { "risk": 7, "findings": [{ "type": "PAN", "weight": 7 }] }
 ```
 
-3. Login as `admin1` (`POST /login`) and fetch ranked employee exposure via `GET /risk`.
+3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure.
 
 ## Tech stack
 
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit.
-Planned: React, Redis + BullMQ, Tesseract OCR, LLM with RAG, Docker.
+Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite).
+Planned: Redis + BullMQ, Tesseract OCR, LLM with RAG, Docker.
 
 ## Limitations
 
