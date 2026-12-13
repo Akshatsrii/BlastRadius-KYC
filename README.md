@@ -11,13 +11,14 @@ BlastRadius is a pre-breach Data Security Posture Management (DSPM) prototype de
 
 ## What's Built (v0.1 — Current)
 
-Right now, the repository contains the **Day 1 Scan API & Scanner Tests**:
+Right now, the repository contains the **Scan API, Unit Tests & MongoDB Persistence**:
 
 - [x] **Stateless PII & Secret Scanner** ([scanner.js](scanner.js)):
   - Detects Indian `AADHAAR` (weight `8`, ignores plain order/reference numbers), `PAN` (weight `7`), `PHONE` (weight `4`), `IFSC` (weight `3`), and `PASSWORD` (`:`, `=`, `-` formats, weight `9`).
   - Deduplicates repeated findings across inputs using one-way hashes and masks all detected values before returning results.
-- [x] **Express Scan Endpoint** ([server.js](server.js)):
-  - `POST /scan` accepts `{ "mails": ["..."] }` and returns `{ risk, findings }`.
+- [x] **Express API & MongoDB Storage** ([server.js](server.js), [models/Scan.js](models/Scan.js)):
+  - `POST /scan` accepts `{ "employeeId": "emp-1", "mails": ["..."] }`, returns `{ risk, findings }`, and stores **only** `employeeId`, `risk`, and finding `{ type, weight }` in MongoDB (never raw mail text or PII).
+  - `GET /risk` returns each employee's latest risk score sorted highest-risk first.
 - [x] **Scanner Unit Tests** ([scanner.test.js](scanner.test.js)):
   - Verified with `node --test` (PAN detection, order-number false-positive avoidance, cross-mail deduplication, and `pwd - ...` detection).
 
@@ -25,15 +26,22 @@ Right now, the repository contains the **Day 1 Scan API & Scanner Tests**:
 
 ```bash
 npm install
+cp .env.example .env   # add your MongoDB Atlas MONGO_URI (or use local MongoDB)
 npm start
 ```
 
 Test the `/scan` endpoint:
 
 ```bash
-curl -X POST http://localhost:3000/scan \
+curl -X POST http://127.0.0.1:3000/scan \
   -H "Content-Type: application/json" \
-  -d '{"mails":["PAN ABCDE1234F"]}'
+  -d '{"employeeId":"emp-1","mails":["PAN ABCDE1234F"]}'
+```
+
+Check per-employee risk rankings:
+
+```bash
+curl http://127.0.0.1:3000/risk
 ```
 
 Expected response (no raw PAN exposed):
