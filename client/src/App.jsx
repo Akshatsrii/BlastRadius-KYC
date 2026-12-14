@@ -2,38 +2,37 @@ import { useState } from 'react';
 
 export default function App() {
   const [token, setToken] = useState('');
-  const [rows, setRows] = useState(null);
+  const [rows, setRows] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  async function loadDashboard(authToken) {
-    const headers = { Authorization: `Bearer ${authToken}` };
-    const [riskRes, taskRes] = await Promise.all([
-      fetch('/risk', { headers }),
-      fetch('/tasks', { headers }),
+  async function api(path, auth, options = {}) {
+    const res = await fetch(path, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(auth && { Authorization: `Bearer ${auth}` }),
+      },
+    });
+    if (!res.ok) throw new Error(`Request fail hui (${res.status})`);
+    return res.json();
+  }
+
+  async function load(auth) {
+    const [riskData, taskData] = await Promise.all([
+      api('/risk', auth),
+      api('/tasks', auth),
     ]);
-    if (!riskRes.ok || !taskRes.ok) throw new Error('Sirf admin dekh sakta hai');
-    const [riskData, taskData] = await Promise.all([riskRes.json(), taskRes.json()]);
     setRows(riskData);
     setTasks(taskData);
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
+  async function run(fn) {
     setError('');
     setLoading(true);
     try {
-      const body = JSON.stringify(Object.fromEntries(new FormData(e.target)));
-      const login = await fetch('/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
-      if (!login.ok) throw new Error('Login fail hua');
-      const data = await login.json();
-      setToken(data.token);
-      await loadDashboard(data.token);
+      await fn();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -41,21 +40,23 @@ export default function App() {
     }
   }
 
-  async function handleApprove(taskId) {
-    setError('');
-    try {
-      const res = await fetch(`/tasks/${taskId}/approve`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Task approve nahi ho saka');
-      setTasks((prev) => prev.filter((t) => t._id !== taskId));
-    } catch (err) {
-      setError(err.message);
-    }
+  function handleSubmit(e) {
+    e.preventDefault();
+    const body = JSON.stringify(Object.fromEntries(new FormData(e.target)));
+    run(async () => {
+      const data = await api('/login', '', { method: 'POST', body });
+      await load(data.token);
+      setToken(data.token);
+    });
   }
 
-  if (!rows) {
+  const handleApprove = (taskId) =>
+    run(async () => {
+      await api(`/tasks/${taskId}/approve`, token, { method: 'POST' });
+      await load(token);
+    });
+
+  if (!token) {
     return (
       <main className="auth-shell">
         <form className="card" onSubmit={handleSubmit}>
@@ -86,7 +87,12 @@ export default function App() {
           <p className="subtitle">Latest scan risk per employee (highest risk first)</p>
         </div>
         <div className="actions">
-          <button type="button" className="secondary" onClick={() => loadDashboard(token)}>
+          <button
+            type="button"
+            className="secondary"
+            disabled={loading}
+            onClick={() => run(() => load(token))}
+          >
             Refresh
           </button>
           <button
@@ -94,8 +100,9 @@ export default function App() {
             className="secondary"
             onClick={() => {
               setToken('');
-              setRows(null);
+              setRows([]);
               setTasks([]);
+              setError('');
             }}
           >
             Logout
@@ -143,7 +150,7 @@ export default function App() {
         </p>
 
         {tasks.length === 0 ? (
-          <p className="empty">Koi pending fix task nahi hai.</p>
+          <p className="empty">Koi pending task nahi.</p>
         ) : (
           <div className="table-wrap">
             <table>
@@ -162,7 +169,7 @@ export default function App() {
                     <td>{t.type}</td>
                     <td>{t.action}</td>
                     <td>
-                      <button type="button" onClick={() => handleApprove(t._id)}>
+                      <button type="button" disabled={loading} onClick={() => handleApprove(t._id)}>
                         Approve
                       </button>
                     </td>
