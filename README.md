@@ -23,9 +23,15 @@ It is an independent student project, not affiliated with any bank.
 - [x] Tamper-evident HMAC hash-chain audit log (`GET /audit/verify` for `admin`, never logs request bodies)
 - [x] React dashboard (admin login + employee risk exposure table via Vite proxy)
 - [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
-- [x] Docker setup (`Dockerfile`, `docker-compose.yml`) and GitHub Actions CI (`.github/workflows/test.yml`)
+- [x] GitHub Actions CI workflow (`.github/workflows/test.yml`)
+- [ ] Docker Compose runtime verification (`Dockerfile`, `docker-compose.yml` added; run `docker compose up --build` locally to verify)
 - [ ] OCR for scanned KYC documents
 - [x] Fix suggestions with human approval (`GET /tasks`, `POST /tasks/:id/approve`, plus dashboard approval table)
+
+## Demo
+
+- Demo video: *(add 2-minute walkthrough link here)*
+- Screenshots: *(add 2 dashboard screenshots here — exposure table & pending fix approvals)*
 
 ## Quick start
 
