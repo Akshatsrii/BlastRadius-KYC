@@ -1,9 +1,23 @@
 import { useState } from 'react';
 
 export default function App() {
+  const [token, setToken] = useState('');
   const [rows, setRows] = useState(null);
+  const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  async function loadDashboard(authToken) {
+    const headers = { Authorization: `Bearer ${authToken}` };
+    const [riskRes, taskRes] = await Promise.all([
+      fetch('/risk', { headers }),
+      fetch('/tasks', { headers }),
+    ]);
+    if (!riskRes.ok || !taskRes.ok) throw new Error('Sirf admin dekh sakta hai');
+    const [riskData, taskData] = await Promise.all([riskRes.json(), taskRes.json()]);
+    setRows(riskData);
+    setTasks(taskData);
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -17,17 +31,27 @@ export default function App() {
         body,
       });
       if (!login.ok) throw new Error('Login fail hua');
-      const { token } = await login.json();
-
-      const res = await fetch('/risk', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Sirf admin dekh sakta hai');
-      setRows(await res.json());
+      const data = await login.json();
+      setToken(data.token);
+      await loadDashboard(data.token);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleApprove(taskId) {
+    setError('');
+    try {
+      const res = await fetch(`/tasks/${taskId}/approve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Task approve nahi ho saka');
+      setTasks((prev) => prev.filter((t) => t._id !== taskId));
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -61,10 +85,25 @@ export default function App() {
           <h1>Employee exposure</h1>
           <p className="subtitle">Latest scan risk per employee (highest risk first)</p>
         </div>
-        <button type="button" className="secondary" onClick={() => setRows(null)}>
-          Logout
-        </button>
+        <div className="actions">
+          <button type="button" className="secondary" onClick={() => loadDashboard(token)}>
+            Refresh
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setToken('');
+              setRows(null);
+              setTasks([]);
+            }}
+          >
+            Logout
+          </button>
+        </div>
       </header>
+
+      {error && <p className="error" role="alert">{error}</p>}
 
       {rows.length === 0 ? (
         <p className="empty">Abhi koi scan nahi hai.</p>
@@ -96,6 +135,44 @@ export default function App() {
           </table>
         </div>
       )}
+
+      <section className="tasks-section">
+        <h2>Pending fix approvals</h2>
+        <p className="subtitle">
+          Approval authorizes remediation — re-scan to confirm risk actually drops.
+        </p>
+
+        {tasks.length === 0 ? (
+          <p className="empty">Koi pending fix task nahi hai.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Type</th>
+                  <th>Suggested fix</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.map((t) => (
+                  <tr key={t._id}>
+                    <td><code>{t.employeeId}</code></td>
+                    <td>{t.type}</td>
+                    <td>{t.action}</td>
+                    <td>
+                      <button type="button" onClick={() => handleApprove(t._id)}>
+                        Approve
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </main>
   );
 }

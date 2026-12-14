@@ -4,7 +4,9 @@ const jwt = require('jsonwebtoken');
 const createApp = require('./app');
 const Scan = require('./models/Scan');
 const Audit = require('./models/Audit');
+const Task = require('./models/Task');
 const { scan } = require('./scanner');
+const fixes = require('./fixes');
 
 const secret = 'x'.repeat(32);
 const auditKey = 'y'.repeat(32);
@@ -16,17 +18,28 @@ test('scanner', () => {
   assert.deepStrictEqual(types('Order 123456789012'), []);
 });
 
-test('auth, roles aur raw value leak', async (t) => {
+test('fixes deduplicates by finding type', () => {
+  const result = fixes([
+    { type: 'PAN', weight: 7 },
+    { type: 'PAN', weight: 7 },
+    { type: 'PASSWORD', weight: 15 },
+  ]);
+  assert.strictEqual(result.length, 2);
+  assert.deepStrictEqual(result.map((r) => r.type), ['PAN', 'PASSWORD']);
+});
+
+test('auth, roles, tasks aur raw value leak', async (t) => {
   t.mock.method(Scan, 'create', async () => {});
+  t.mock.method(Task, 'updateOne', async () => ({}));
   t.mock.method(Audit, 'findOne', () => ({ sort: async () => null }));
   t.mock.method(Audit, 'create', async () => {});
 
   const server = createApp(secret, auditKey).listen(0);
   t.after(() => server.close());
 
-  const call = (path, role, body) =>
+  const call = (path, role, body, method) =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, {
-      method: body ? 'POST' : 'GET',
+      method: method || (body ? 'POST' : 'GET'),
       headers: {
         'Content-Type': 'application/json',
         ...(role && {
@@ -39,8 +52,29 @@ test('auth, roles aur raw value leak', async (t) => {
   const body = { employeeId: 'emp-1', mails: ['PAN ABCDE1234F'] };
   assert.strictEqual((await call('/scan', null, body)).status, 401);
   assert.strictEqual((await call('/risk', 'scanner')).status, 403);
+  assert.strictEqual((await call('/tasks', 'scanner')).status, 403);
   assert.strictEqual((await call('/audit/verify', 'scanner')).status, 403);
+
   const res = await call('/scan', 'scanner', body);
   assert.strictEqual(res.status, 200);
   assert.ok(!(await res.text()).includes('ABCDE1234F'));
+
+  // Admin task approval validation & status checks
+  assert.strictEqual((await call('/tasks/bad-id/approve', 'admin', null, 'POST')).status, 400);
+
+  const taskId = '507f1f77bcf86cd799439011';
+  t.mock.method(Task, 'findOneAndUpdate', async (query) =>
+    query._id === taskId
+      ? { _id: taskId, employeeId: 'emp-1', type: 'PAN', status: 'approved', approvedBy: 'admin1' }
+      : null
+  );
+
+  const approveOk = await call(`/tasks/${taskId}/approve`, 'admin', null, 'POST');
+  assert.strictEqual(approveOk.status, 200);
+  const approved = await approveOk.json();
+  assert.strictEqual(approved.status, 'approved');
+  assert.strictEqual(approved.approvedBy, 'admin1');
+
+  const approveMissing = await call('/tasks/507f1f77bcf86cd799439012/approve', 'admin', null, 'POST');
+  assert.strictEqual(approveMissing.status, 404);
 });

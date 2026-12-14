@@ -162,3 +162,21 @@ tr:last-child td {
 .empty {
   color: var(--muted);
 }
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tasks-section {
+  margin-top: 36px;
+}
+
+.tasks-section h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.tasks-section .subtitle {
+  margin-bottom: 16px;
+}

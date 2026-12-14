@@ -25,7 +25,7 @@ It is an independent student project, not affiliated with any bank.
 - [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
 - [x] Docker setup (`Dockerfile`, `docker-compose.yml`) and GitHub Actions CI (`.github/workflows/test.yml`)
 - [ ] OCR for scanned KYC documents
-- [ ] Fix suggestions with human approval
+- [x] Fix suggestions with human approval (`GET /tasks`, `POST /tasks/:id/approve`, plus dashboard approval table)
 
 ## Quick start
 
@@ -69,7 +69,7 @@ Expected response:
 { "risk": 7, "findings": [{ "type": "PAN", "weight": 7 }] }
 ```
 
-3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure, and `GET /audit/verify` to check audit log integrity.
+3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure, approve pending fix tasks (`GET /tasks`, `POST /tasks/:id/approve`), and verify audit log integrity (`GET /audit/verify`). Re-scan after remediation to confirm risk drops.
 
 ## Tech stack
 

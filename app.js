@@ -3,9 +3,11 @@ const jwt = require('jsonwebtoken');
 const argon2 = require('argon2');
 const { rateLimit } = require('express-rate-limit');
 const { scan } = require('./scanner');
+const fixes = require('./fixes');
 const Scan = require('./models/Scan');
 const User = require('./models/User');
 const Audit = require('./models/Audit');
+const Task = require('./models/Task');
 const { record, verify } = require('./audit');
 
 module.exports = function createApp(secret, auditKey) {
@@ -83,9 +85,20 @@ module.exports = function createApp(secret, auditKey) {
       ) {
         return res.status(400).json({ error: 'employeeId aur mails chahiye' });
       }
+
+      const cleanEmployeeId = employeeId.trim();
       const findings = scan(mails);
       const risk = findings.reduce((s, f) => s + f.weight, 0);
-      await Scan.create({ employeeId: employeeId.trim(), risk, findings });
+      await Scan.create({ employeeId: cleanEmployeeId, risk, findings });
+
+      for (const fix of fixes(findings)) {
+        await Task.updateOne(
+          { employeeId: cleanEmployeeId, type: fix.type, status: 'pending' },
+          { $setOnInsert: { action: fix.action } },
+          { upsert: true }
+        );
+      }
+
       return res.json({ risk, findings });
     } catch (err) {
       console.error('Scan error:', err.message);
@@ -110,6 +123,36 @@ module.exports = function createApp(secret, auditKey) {
       return res.json(list);
     } catch (err) {
       console.error('Risk error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.get('/tasks', allow('admin'), async (_req, res) => {
+    try {
+      const list = await Task.find({ status: 'pending' }).sort({ createdAt: -1 }).lean();
+      return res.json(list);
+    } catch (err) {
+      console.error('Tasks fetch error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.post('/tasks/:id/approve', allow('admin'), async (req, res) => {
+    try {
+      if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'galat id' });
+      }
+      const task = await Task.findOneAndUpdate(
+        { _id: req.params.id, status: 'pending' },
+        { status: 'approved', approvedBy: req.user.username },
+        { returnDocument: 'after' }
+      );
+      if (!task) {
+        return res.status(404).json({ error: 'pending task nahi mila' });
+      }
+      return res.json(task);
+    } catch (err) {
+      console.error('Task approve error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });
