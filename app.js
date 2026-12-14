@@ -5,14 +5,30 @@ const { rateLimit } = require('express-rate-limit');
 const { scan } = require('./scanner');
 const Scan = require('./models/Scan');
 const User = require('./models/User');
+const Audit = require('./models/Audit');
+const { record, verify } = require('./audit');
 
-module.exports = function createApp(secret) {
+module.exports = function createApp(secret, auditKey) {
   if (!secret || secret.length < 32) {
     throw new Error('JWT_SECRET kam se kam 32 characters');
+  }
+  if (!auditKey || auditKey.length < 32) {
+    throw new Error('AUDIT_KEY kam se kam 32 characters');
   }
 
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.use((req, res, next) => {
+    const action = `${req.method} ${req.path}`;
+    res.on('finish', () => {
+      record(
+        { username: req.user?.username || 'unknown', action, status: res.statusCode },
+        auditKey
+      );
+    });
+    next();
+  });
 
   const allow = (role) => (req, res, next) => {
     let user;
@@ -23,6 +39,7 @@ module.exports = function createApp(secret) {
     } catch {
       return res.status(401).json({ error: 'login karo' });
     }
+    req.user = user;
     if (user.role !== role) {
       return res.status(403).json({ error: 'permission nahi hai' });
     }
@@ -41,8 +58,13 @@ module.exports = function createApp(secret) {
       if (!user || !(await argon2.verify(user.passwordHash, password))) {
         return res.status(401).json({ error: 'galat login' });
       }
+      req.user = { username: user.username, role: user.role };
       return res.json({
-        token: jwt.sign({ role: user.role }, secret, { expiresIn: '1h' }),
+        token: jwt.sign(
+          { username: user.username, role: user.role },
+          secret,
+          { expiresIn: '1h' }
+        ),
       });
     } catch (err) {
       console.error('Login error:', err.message);
@@ -88,6 +110,19 @@ module.exports = function createApp(secret) {
       return res.json(list);
     } catch (err) {
       console.error('Risk error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.get('/audit/verify', allow('admin'), async (_req, res) => {
+    try {
+      const entries = await Audit.find().sort({ _id: 1 }).lean();
+      return res.json({
+        entries: entries.length,
+        firstBadIndex: verify(entries, auditKey),
+      });
+    } catch (err) {
+      console.error('Audit verify error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });

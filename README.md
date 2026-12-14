@@ -20,8 +20,10 @@ It is an independent student project, not affiliated with any bank.
 - [x] MongoDB scan history (`employeeId`, `risk`, `{ type, weight }` only) and `GET /risk` ranking
 - [ ] Encrypted storage (AES-256-GCM)
 - [x] Authentication and role-based access (`scanner` vs `admin`, JWT + Argon2 + login rate limiting)
+- [x] Tamper-evident HMAC hash-chain audit log (`GET /audit/verify` for `admin`, never logs request bodies)
 - [x] React dashboard (admin login + employee risk exposure table via Vite proxy)
 - [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
+- [x] Docker setup (`Dockerfile`, `docker-compose.yml`) and GitHub Actions CI (`.github/workflows/test.yml`)
 - [ ] OCR for scanned KYC documents
 - [ ] Fix suggestions with human approval
 
@@ -30,12 +32,19 @@ It is an independent student project, not affiliated with any bank.
 ```bash
 npm install
 cd client && npm install && cd ..
-cp .env.example .env   # set JWT_SECRET (min 32 chars) and MONGO_URI
+cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
 npm test
 node evaluate.js
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
+```
+
+Or run API + MongoDB via Docker Compose:
+
+```bash
+docker compose up --build
+docker compose exec api node seed.js admin1 MyLongPass456 admin
 ```
 
 In a second terminal, start the React dashboard:
@@ -60,17 +69,18 @@ Expected response:
 { "risk": 7, "findings": [{ "type": "PAN", "weight": 7 }] }
 ```
 
-3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure.
+3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure, and `GET /audit/verify` to check audit log integrity.
 
 ## Tech stack
 
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite).
-Planned: Redis + BullMQ, Tesseract OCR, LLM with RAG, Docker.
+Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Docker, GitHub Actions.
+Planned: Redis + BullMQ, Tesseract OCR, LLM with RAG.
 
 ## Limitations
 
 - Pattern matching misses reworded or obfuscated secrets and can raise false positives.
 - Risk weights are assumptions and have not been validated.
+- Audit hash chain detects modified or deleted middle entries, but cannot detect truncation of the newest tail entries without an external anchor.
 - This does not prevent account compromise. MFA and monitoring are still needed.
 
 ## Data safety

@@ -29,36 +29,6 @@ const validAadhaar = (n) =>
 const NON_AADHAAR_PREFIX = /\b(?:order|invoice|inv|txn|transaction|ref|reference|tracking|awb|ticket|id)(?:\s+(?:no\.?|number|id))?\s*(?:#|:|=|-)?\s*$/i;
 const AADHAAR_CONTEXT = /\b(?:aadhaar|aadhar|uidai|uid)\b/i;
 
-const NON_SECRET_WORDS = new Set([
-  'reset',
-  'link',
-  'policy',
-  'expired',
-  'changed',
-  'updated',
-  'sent',
-  'required',
-  'forgot',
-  'help',
-  'recovery',
-  'nahi',
-  'bhej',
-  'diya',
-  'karo',
-]);
-
-function isLikelyPassword(match) {
-  const separator = match[1];
-  const token = match[2];
-  if (!token || NON_SECRET_WORDS.has(token.toLowerCase())) return false;
-
-  // For prose connectors (-, hai, is), require at least one digit or symbol in the token
-  if (!/[:=]/.test(separator)) {
-    return /[\d!@#$%^&*_+\-=?.]/.test(token);
-  }
-  return true;
-}
-
 const detectors = [
   {
     type: 'AADHAAR',
@@ -71,20 +41,16 @@ const detectors = [
       }
       return validAadhaar(value.replace(/[\s-]/g, ''));
     },
-    normalize: (value) => value.replace(/[\s-]/g, ''),
   },
   {
     type: 'PAN',
     weight: 7,
     regex: /\b[A-Z]{5}\d{4}[A-Z]\b/gi,
-    normalize: (value) => value.toUpperCase(),
   },
   {
     type: 'PASSWORD',
     weight: 15,
-    regex: /\b(?:password|passwd|pwd|pass)(\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:hai|is)\s+)(\S+)/gi,
-    valid: (_value, _text, _index, match) => isLikelyPassword(match),
-    normalize: (_value, match) => match[2],
+    regex: /\b(?:password|passwd|pwd|pass)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:is|hai)\s+)(?=\S*[\d@#$!])\S+/gi,
   },
 ];
 
@@ -94,12 +60,11 @@ function scan(mails) {
   const found = new Map(); // count each unique finding once
   for (const text of mails) {
     if (typeof text !== 'string') continue;
-    for (const { type, weight, regex, valid, normalize } of detectors) {
+    for (const { type, weight, regex, valid } of detectors) {
       for (const match of text.matchAll(regex)) {
         const value = match[0];
-        if (!valid || valid(value, text, match.index, match)) {
-          const key = normalize ? normalize(value, match) : value;
-          found.set(`${type}:${key}`, { type, weight });
+        if (!valid || valid(value, text, match.index)) {
+          found.set(`${type}:${value.replace(/[\s-]/g, '').toUpperCase()}`, { type, weight });
         }
       }
     }

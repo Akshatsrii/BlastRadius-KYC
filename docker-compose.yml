@@ -1,0 +1,18 @@
+services:
+  mongo:
+    image: mongo:7
+    volumes:
+      - data:/data/db
+  api:
+    build: .
+    depends_on:
+      - mongo
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      HOST: 0.0.0.0
+      MONGO_URI: mongodb://mongo:27017/blastradius
+      JWT_SECRET: ${JWT_SECRET}
+      AUDIT_KEY: ${AUDIT_KEY}
+volumes:
+  data:
