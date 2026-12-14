@@ -159,7 +159,7 @@ module.exports = function createApp(secret, auditKey) {
 
   app.get('/audit/verify', allow('admin'), async (_req, res) => {
     try {
-      const entries = await Audit.find().sort({ _id: 1 }).lean();
+      const entries = await Audit.find().sort({ seq: 1 }).lean();
       return res.json({
         entries: entries.length,
         firstBadIndex: verify(entries, auditKey),

@@ -20,10 +20,36 @@ test('valid audit hash chain passes verification', async (t) => {
   await record({ username: 'admin1', action: 'GET /risk', status: 200 }, key);
 
   assert.strictEqual(stored.length, 3);
+  assert.deepStrictEqual(stored.map((e) => e.seq), [1, 2, 3]);
   assert.strictEqual(verify(stored, key), -1);
 });
 
-test('detects tampered entry, deleted middle entry, and wrong key', async (t) => {
+test('retries on E11000 duplicate seq race and succeeds', async (t) => {
+  const stored = [{ seq: 1, prev: '', username: 'a', action: 'POST /login', status: 200, at: 't1', hash: 'h1' }];
+  let firstAttempt = true;
+
+  t.mock.method(Audit, 'findOne', () => ({
+    sort: async () => stored[stored.length - 1],
+  }));
+  t.mock.method(Audit, 'create', async (doc) => {
+    if (firstAttempt) {
+      firstAttempt = false;
+      // Simulate another server inserting seq 2 just before us
+      stored.push({ seq: 2, prev: 'h1', username: 'b', action: 'GET /risk', status: 200, at: 't2', hash: 'h2' });
+      const dupErr = new Error('E11000 duplicate key');
+      dupErr.code = 11000;
+      throw dupErr;
+    }
+    stored.push(doc);
+    return doc;
+  });
+
+  await record({ username: 'scanner1', action: 'POST /scan', status: 200 }, key);
+  assert.strictEqual(stored[stored.length - 1].seq, 3);
+  assert.strictEqual(stored[stored.length - 1].prev, 'h2');
+});
+
+test('detects tampered entry, deleted middle entry, wrong key, and seq gap', async (t) => {
   const stored = [];
   t.mock.method(Audit, 'findOne', () => ({
     sort: async () => (stored.length ? stored[stored.length - 1] : null),
@@ -37,15 +63,12 @@ test('detects tampered entry, deleted middle entry, and wrong key', async (t) =>
   await record({ username: 'scanner1', action: 'GET /risk', status: 403 }, key);
   await record({ username: 'admin1', action: 'GET /risk', status: 200 }, key);
 
-  // Tamper middle entry status
   const tampered = stored.map((e) => ({ ...e }));
   tampered[1].status = 200;
   assert.strictEqual(verify(tampered, key), 1);
 
-  // Delete middle entry (breaks prev link at index 1)
   const deletedMiddle = [stored[0], stored[2]];
   assert.strictEqual(verify(deletedMiddle, key), 1);
 
-  // Wrong verification key
   assert.strictEqual(verify(stored, 'w'.repeat(32)), 0);
 });

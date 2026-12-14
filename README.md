@@ -98,7 +98,7 @@ Tested on 3 synthetic images containing `"PAN ABCDE1234F"` before and after `sha
 
 - Pattern matching misses reworded or obfuscated secrets and can raise false positives.
 - Risk weights are assumptions and have not been validated.
-- Audit hash chain detects modified or deleted middle entries, but cannot detect truncation of the newest tail entries without an external anchor.
+- Audit hash chain uses unique `seq` numbers with up to 5 duplicate-key retries for multi-server safety (high write contention could still exhaust 5 retries), and cannot detect truncation of the newest tail entries without an external anchor.
 - This does not prevent account compromise. MFA and monitoring are still needed.
 
 ## Data safety
