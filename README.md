@@ -25,7 +25,7 @@ It is an independent student project, not affiliated with any bank.
 - [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
 - [x] GitHub Actions CI workflow (`.github/workflows/test.yml`)
 - [ ] Docker Compose runtime verification (`Dockerfile`, `docker-compose.yml` added; run `docker compose up --build` locally to verify)
-- [ ] OCR for scanned KYC documents
+- [ ] OCR for scanned KYC documents (standalone `ocr.js` prototype tested; preprocessing + API integration planned)
 - [x] Fix suggestions with human approval (`GET /tasks`, `POST /tasks/:id/approve`, plus dashboard approval table)
 
 ## Demo
@@ -79,8 +79,20 @@ Expected response:
 
 ## Tech stack
 
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Docker, GitHub Actions.
-Planned: Redis + BullMQ, Tesseract OCR, LLM with RAG.
+Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js (`ocr.js` prototype), GitHub Actions.
+Planned: Image preprocessing (deskew/thresholding) + OCR API integration, Redis + BullMQ, LLM with RAG, Docker Compose verification.
+
+## OCR Prototype Results (`node ocr.js <image>`)
+
+Tested on 3 synthetic images containing `"PAN ABCDE1234F"` (raw OCR text is never logged or saved):
+
+| Image Condition | Tesseract Confidence | Findings |
+| :--- | :---: | :--- |
+| Clean high-contrast screenshot | `91` | `['PAN']` |
+| Tilted (14°, lower contrast) | `0` | `[]` |
+| Blurry & low-light | `0` | `[]` |
+
+Without image preprocessing (deskewing, contrast normalization, and thresholding), raw Tesseract fails on tilted or low-light captures and can confuse `0`/`O` or `1`/`I`.
 
 ## Limitations
 
