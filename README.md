@@ -79,20 +79,20 @@ Expected response:
 
 ## Tech stack
 
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js (`ocr.js` prototype), GitHub Actions.
-Planned: Image preprocessing (deskew/thresholding) + OCR API integration, Redis + BullMQ, LLM with RAG, Docker Compose verification.
+Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js + Sharp (`ocr.js` prototype), GitHub Actions.
+Planned: Deskewing + OCR API integration, Redis + BullMQ, LLM with RAG, Docker Compose verification.
 
 ## OCR Prototype Results (`node ocr.js <image>`)
 
-Tested on 3 synthetic images containing `"PAN ABCDE1234F"` (raw OCR text is never logged or saved):
+Tested on 3 synthetic images containing `"PAN ABCDE1234F"` before and after `sharp` preprocessing (`.rotate().resize({ width: 2000 }).grayscale().normalize().sharpen()`; raw OCR text is never logged or saved):
 
-| Image Condition | Tesseract Confidence | Findings |
-| :--- | :---: | :--- |
-| Clean high-contrast screenshot | `91` | `['PAN']` |
-| Tilted (14°, lower contrast) | `0` | `[]` |
-| Blurry & low-light | `0` | `[]` |
+| Image Condition | Before (Raw) | After (`sharp`) |
+| :--- | :---: | :---: |
+| Clean high-contrast screenshot | `Confidence: 91`, `['PAN']` | `Confidence: 91`, `['PAN']` |
+| Tilted (14°, lower contrast) | `Confidence: 0`, `[]` | `Confidence: 0`, `[]` |
+| Blurry & low-light | `Confidence: 0`, `[]` | `Confidence: 78`, `['PAN']` |
 
-Without image preprocessing (deskewing, contrast normalization, and thresholding), raw Tesseract fails on tilted or low-light captures and can confuse `0`/`O` or `1`/`I`.
+`sharp` contrast normalization + upscaling + sharpening recovered the blurry/low-light image (`0` → `78`, `PAN` found), whereas EXIF `.rotate()` does not deskew arbitrary tilt angles (`14°` still missed) and OCR can still confuse `0`/`O` or `1`/`I`.
 
 ## Limitations
 
