@@ -19,20 +19,36 @@ const login = async (username, password) =>
 (async () => {
   const scanner = await login('scanner1', 'MyLongPass123');
   const admin = await login('admin1', 'MyLongPass456');
-  const scan = (mails) => call('/scan', scanner, { employeeId: 'demo-emp', mails });
+  const scan = (employeeId, mails) => call('/scan', scanner, { employeeId, mails });
 
-  console.log('1. Pehla scan:', await scan(['PAN ABCDE1234F', 'password: Test@123']));
-
+  // Flow A: Scan -> Approve -> Clean rescan => tasks verified
+  console.log('1. Pehla scan (demo-emp):', await scan('demo-emp', ['PAN ABCDE1234F', 'password: Test@123']));
   const tasks = (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp');
   console.log('2. Tasks:', tasks.map((t) => t.action));
-
   for (const t of tasks) {
     await call(`/tasks/${t._id}/approve`, admin, null, 'POST');
   }
   console.log('3. Approved:', tasks.length);
+  console.log('4. Cleanup ke baad scan:', await scan('demo-emp', ['Kal meeting hai']));
+  console.log(
+    '5. Remaining pending (demo-emp):',
+    (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp').length
+  );
 
-  console.log('4. Cleanup ke baad scan:', await scan(['Kal meeting hai']));
-  console.log('5. Audit:', await call('/audit/verify', admin));
+  // Flow B: Scan -> Approve -> Dirty rescan => task reopens as pending
+  await scan('demo-emp-2', ['PAN ABCDE1234F']);
+  const t2 = (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp-2');
+  for (const t of t2) {
+    await call(`/tasks/${t._id}/approve`, admin, null, 'POST');
+  }
+  await scan('demo-emp-2', ['PAN ABCDE1234F']);
+  const reopened = (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp-2');
+  console.log(
+    '6. Dirty rescan reopened pending (demo-emp-2):',
+    reopened.map((t) => `${t.type}:${t.status}`)
+  );
+
+  console.log('7. Audit:', await call('/audit/verify', admin));
 })().catch((err) => {
   console.error(err.message);
   process.exit(1);

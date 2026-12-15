@@ -14,24 +14,18 @@ It is an independent student project, not affiliated with any bank.
 
 ## Features
 
-- [x] Detect Aadhaar (with Verhoeff checksum, space/hyphen formats, and order-number prefix filtering), PAN (case-insensitive) and passwords (`:`, `=`, `-`, `hai`/`is` connectors)
+- [x] Detect Aadhaar (Verhoeff checksum), PAN, passwords
 - [x] Weighted risk score
-- [x] `POST /scan` API that never returns the raw values
-- [x] MongoDB scan history (`employeeId`, `risk`, `{ type, weight }` only) and `GET /risk` ranking
-- [ ] Encrypted storage (AES-256-GCM)
-- [x] Authentication and role-based access (`scanner` vs `admin`, JWT + Argon2 + login rate limiting)
-- [x] Tamper-evident HMAC hash-chain audit log (`GET /audit/verify` for `admin`, never logs request bodies)
-- [x] React dashboard (admin login + employee risk exposure table via Vite proxy)
-- [x] Synthetic evaluation suite (`evaluate.js`) measuring per-type precision and recall
-- [x] GitHub Actions CI workflow (`.github/workflows/test.yml`)
-- [ ] Docker Compose runtime verification (`Dockerfile`, `docker-compose.yml` added; run `docker compose up --build` locally to verify)
-- [ ] OCR for scanned KYC documents (standalone `ocr.js` prototype tested; preprocessing + API integration planned)
-- [x] Fix suggestions with human approval (`GET /tasks`, `POST /tasks/:id/approve`, plus dashboard approval table)
-
-## Demo
-
-- Demo video: *(add 2-minute walkthrough link here)*
-- Screenshots: *(add 2 dashboard screenshots here — exposure table & pending fix approvals)*
+- [x] JWT login, admin/scanner roles, Argon2id passwords
+- [x] `POST /scan` returns only finding types, never raw values
+- [x] Per-employee risk list (`GET /risk`)
+- [x] Audit log with HMAC hash chain (`GET /audit/verify`)
+- [x] Fix tasks with admin approval, verified by rescan (`pending` -> `approved` -> `verified` or reopened to `pending`)
+- [x] React dashboard
+- [x] GitHub Actions CI (`.github/workflows/test.yml`)
+- [ ] Docker Compose runtime verification (`Dockerfile` and `docker-compose.yml` added; not yet run against a live local Docker daemon)
+- [ ] OCR for scanned documents (experimental, see `ocr.js`)
+- [ ] LLM/RAG policy assistant
 
 ## Quick start
 
@@ -40,17 +34,9 @@ npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
 npm test
-node evaluate.js
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
-```
-
-Or run API + MongoDB via Docker Compose:
-
-```bash
-docker compose up --build
-docker compose exec api node seed.js admin1 MyLongPass456 admin
 ```
 
 In a second terminal, start the React dashboard:
@@ -59,47 +45,46 @@ In a second terminal, start the React dashboard:
 cd client && npm run dev
 ```
 
-1. Login as `scanner1` (`POST /login`) to get a bearer token.
-2. Scan text with the `scanner` token:
+Or run the end-to-end synthetic flow script (with the server running):
 
 ```bash
-curl -X POST http://127.0.0.1:3000/scan \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <SCANNER_TOKEN>" \
-  -d '{"employeeId":"emp-1","mails":["PAN ABCDE1234F"]}'
+node demo.js
 ```
 
-Expected response:
+## Evaluation
 
-```json
-{ "risk": 7, "findings": [{ "type": "PAN", "weight": 7 }] }
-```
+`node evaluate.js` measures the scanner on synthetic cases.
+The regexes were tuned on these same cases, so the numbers are optimistic. A fresh, independent test set is still needed.
 
-3. Login as `admin1` in the React dashboard (or `POST /login` + `GET /risk`) to view ranked employee exposure, approve pending fix tasks (`GET /tasks`, `POST /tasks/:id/approve`), and verify audit log integrity (`GET /audit/verify`). Re-scan after remediation to confirm risk drops.
+## OCR prototype (`node ocr.js <image>`)
 
-## Tech stack
-
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js + Sharp (`ocr.js` prototype), GitHub Actions.
-Planned: Deskewing + OCR API integration, Redis + BullMQ, LLM with RAG, Docker Compose verification.
-
-## OCR Prototype Results (`node ocr.js <image>`)
-
-Tested on 3 synthetic images containing `"PAN ABCDE1234F"` before and after `sharp` preprocessing (`.rotate().resize({ width: 2000 }).grayscale().normalize().sharpen()`; raw OCR text is never logged or saved):
+Tested on 3 synthetic images containing `"PAN ABCDE1234F"` before and after `sharp` preprocessing (raw OCR text is never logged or saved):
 
 | Image Condition | Before (Raw) | After (`sharp`) |
-| :--- | :---: | :---: |
+| :--- | :---: | :--- |
 | Clean high-contrast screenshot | `Confidence: 91`, `['PAN']` | `Confidence: 91`, `['PAN']` |
 | Tilted (14°, lower contrast) | `Confidence: 0`, `[]` | `Confidence: 0`, `[]` |
 | Blurry & low-light | `Confidence: 0`, `[]` | `Confidence: 78`, `['PAN']` |
 
-`sharp` contrast normalization + upscaling + sharpening recovered the blurry/low-light image (`0` → `78`, `PAN` found), whereas EXIF `.rotate()` does not deskew arbitrary tilt angles (`14°` still missed) and OCR can still confuse `0`/`O` or `1`/`I`.
+## Known limitations
 
-## Limitations
+- Pattern matching only. Reworded or obfuscated secrets are missed.
+- Risk weights are assumptions, not validated.
+- The audit chain uses unique `seq` numbers with up to 5 duplicate-key retries (high write contention can exceed 5 retries) and detects edits or deletions in the middle of the log, not truncation at the end.
+- A rescan with only some mails can wrongly mark a task as verified. Each scan is assumed to cover the whole mailbox.
+- Cleanup is simulated. The tool does not delete real mail.
+- OCR preprocessing via `sharp` does not deskew tilted photos (`14°` still missed) and can confuse `0`/`O` or `1`/`I`.
+- Does not prevent account compromise. MFA and monitoring are still needed.
 
-- Pattern matching misses reworded or obfuscated secrets and can raise false positives.
-- Risk weights are assumptions and have not been validated.
-- Audit hash chain uses unique `seq` numbers with up to 5 duplicate-key retries for multi-server safety (high write contention could still exhaust 5 retries), and cannot detect truncation of the newest tail entries without an external anchor.
-- This does not prevent account compromise. MFA and monitoring are still needed.
+## Demo
+
+- Demo video: *(add 2-minute walkthrough link here)*
+- Screenshots: *(add 2 dashboard screenshots here — exposure table & pending fix approvals)*
+
+## Tech stack
+
+Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js + Sharp (`ocr.js` prototype), GitHub Actions.
+Planned: OCR API integration with deskewing, LLM/RAG policy assistant, Docker Compose verification.
 
 ## Data safety
 

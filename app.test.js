@@ -30,6 +30,11 @@ test('fixes deduplicates by finding type', () => {
 
 test('auth, roles, tasks aur raw value leak', async (t) => {
   t.mock.method(Scan, 'create', async () => {});
+  const updateManyCalls = [];
+  t.mock.method(Task, 'updateMany', async (filter, update) => {
+    updateManyCalls.push({ filter, update });
+    return {};
+  });
   t.mock.method(Task, 'updateOne', async () => ({}));
   t.mock.method(Audit, 'findOne', () => ({ sort: async () => null }));
   t.mock.method(Audit, 'create', async () => {});
@@ -58,6 +63,17 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
   const res = await call('/scan', 'scanner', body);
   assert.strictEqual(res.status, 200);
   assert.ok(!(await res.text()).includes('ABCDE1234F'));
+
+  // Verify rescan updates approved tasks (missing -> verified, still present -> pending)
+  assert.strictEqual(updateManyCalls.length, 2);
+  assert.deepStrictEqual(updateManyCalls[0], {
+    filter: { employeeId: 'emp-1', status: 'approved', type: { $nin: ['PAN'] } },
+    update: { status: 'verified' },
+  });
+  assert.deepStrictEqual(updateManyCalls[1], {
+    filter: { employeeId: 'emp-1', status: 'approved', type: { $in: ['PAN'] } },
+    update: { status: 'pending', $unset: { approvedBy: 1 } },
+  });
 
   // Admin task approval validation & status checks
   assert.strictEqual((await call('/tasks/bad-id/approve', 'admin', null, 'POST')).status, 400);

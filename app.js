@@ -91,6 +91,20 @@ module.exports = function createApp(secret, auditKey) {
       const risk = findings.reduce((s, f) => s + f.weight, 0);
       await Scan.create({ employeeId: cleanEmployeeId, risk, findings });
 
+      const present = [...new Set(findings.map((f) => f.type))];
+
+      // Data no longer present in rescan: mark approved task as verified
+      await Task.updateMany(
+        { employeeId: cleanEmployeeId, status: 'approved', type: { $nin: present } },
+        { status: 'verified' }
+      );
+
+      // Data still present in rescan after approval: reopen as pending
+      await Task.updateMany(
+        { employeeId: cleanEmployeeId, status: 'approved', type: { $in: present } },
+        { status: 'pending', $unset: { approvedBy: 1 } }
+      );
+
       for (const fix of fixes(findings)) {
         await Task.updateOne(
           { employeeId: cleanEmployeeId, type: fix.type, status: 'pending' },
