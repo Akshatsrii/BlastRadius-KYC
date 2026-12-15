@@ -45,15 +45,16 @@ const detectors = [
   {
     type: 'PAN',
     weight: 7,
-    regex: /\b[A-Z]{5}\s?\d{4}\s?[A-Z]\b/gi,
-    // Reject TitleCase prose like "March 2026 A" when spaces are present
+    regex: /\b[A-Z]{5}[\s-]?\d{4}[\s-]?[A-Z]\b/gi,
+    // Reject TitleCase prose like "March 2026 A" or "Order-2026-A" when separators are present
     valid: (value) =>
-      !/\s/.test(value) || /^[A-Z\d\s]+$/.test(value) || /^[a-z\d\s]+$/.test(value),
+      !/[\s-]/.test(value) || /^[A-Z\d\s-]+$/.test(value) || /^[a-z\d\s-]+$/.test(value),
   },
   {
     type: 'PASSWORD',
     weight: 15,
-    regex: /\b(?:password|passwd|pwd|pass)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:(?:is|hai)\s+)?)(?=\S*[\d@#$!])\S{4,}/gi,
+    // Require explicit connector after "pass" to avoid false positives like "boarding pass 4B" / "bus pass 2026"
+    regex: /\b(?:(?:password|passwd|pwd)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:(?:is|hai)\s+)?)|pass(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:is|hai)\s+))(?=\S*[\d@#$!])\S{4,}/gi,
   },
 ];
 
