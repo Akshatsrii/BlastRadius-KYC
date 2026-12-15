@@ -53,8 +53,10 @@ node demo.js
 
 ## Evaluation
 
-`node evaluate.js` measures the scanner on synthetic cases.
-The regexes were tuned on these same cases, so the numbers are optimistic. A fresh, independent test set is still needed.
+`node evaluate.js` and `node evalset.js evalset.json` measure per-type precision and recall on synthetic cases:
+
+- On the 15-case starter `evalset.json` (covering dot-separated Aadhaar, space-separated PAN, and bare `password <secret>`), recall improved from `0.67` across all three types (precision `1.00`) to `1.00` after updating `scanner.js`.
+- Because these cases were written alongside the regex fixes, the numbers are optimistic. Replace or expand `evalset.json` with 30+ unseen examples written by someone else for an independent score.
 
 ## OCR prototype (`node ocr.js <image>`)
 
