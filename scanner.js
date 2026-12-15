@@ -33,24 +33,27 @@ const detectors = [
   {
     type: 'AADHAAR',
     weight: 10,
-    regex: /\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b/g,
+    regex: /\b[2-9]\d{3}[\s.-]?\d{4}[\s.-]?\d{4}\b/g,
     valid: (value, text, index) => {
       const before = text.slice(Math.max(0, index - 32), index);
       if (NON_AADHAAR_PREFIX.test(before) && !AADHAAR_CONTEXT.test(before)) {
         return false;
       }
-      return validAadhaar(value.replace(/[\s-]/g, ''));
+      return validAadhaar(value.replace(/[\s.-]/g, ''));
     },
   },
   {
     type: 'PAN',
     weight: 7,
-    regex: /\b[A-Z]{5}\d{4}[A-Z]\b/gi,
+    regex: /\b[A-Z]{5}\s?\d{4}\s?[A-Z]\b/gi,
+    // Reject TitleCase prose like "March 2026 A" when spaces are present
+    valid: (value) =>
+      !/\s/.test(value) || /^[A-Z\d\s]+$/.test(value) || /^[a-z\d\s]+$/.test(value),
   },
   {
     type: 'PASSWORD',
     weight: 15,
-    regex: /\b(?:password|passwd|pwd|pass)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:is|hai)\s+)(?=\S*[\d@#$!])\S+/gi,
+    regex: /\b(?:password|passwd|pwd|pass)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:(?:is|hai)\s+)?)(?=\S*[\d@#$!])\S{4,}/gi,
   },
 ];
 
@@ -64,7 +67,7 @@ function scan(mails) {
       for (const match of text.matchAll(regex)) {
         const value = match[0];
         if (!valid || valid(value, text, match.index)) {
-          found.set(`${type}:${value.replace(/[\s-]/g, '').toUpperCase()}`, { type, weight });
+          found.set(`${type}:${value.replace(/[\s.-]/g, '').toUpperCase()}`, { type, weight });
         }
       }
     }

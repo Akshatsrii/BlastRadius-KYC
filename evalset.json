@@ -1,0 +1,17 @@
+[
+  { "text": "Customer KYC: Aadhaar 298765432101 attached", "expected": ["AADHAAR"], "note": "starter-synthetic" },
+  { "text": "Verify UID 2987-6543-2101 before loan approval", "expected": ["AADHAAR"], "note": "starter-synthetic" },
+  { "text": "Aadhaar no 2987.6543.2101 sent by branch", "expected": ["AADHAAR"], "note": "starter-synthetic" },
+  { "text": "Order number 298765432101 dispatched today", "expected": [], "note": "starter-synthetic" },
+  { "text": "Applicant PAN ABCDE1234F verified", "expected": ["PAN"], "note": "starter-synthetic" },
+  { "text": "pan card abcde1234f uploaded", "expected": ["PAN"], "note": "starter-synthetic" },
+  { "text": "PAN detail: ABCDE 1234 F please check", "expected": ["PAN"], "note": "starter-synthetic" },
+  { "text": "Batch report March 2026 A submitted", "expected": [], "note": "starter-synthetic" },
+  { "text": "Portal login password: Test@123", "expected": ["PASSWORD"], "note": "starter-synthetic" },
+  { "text": "Temporary pass hai Office#99", "expected": ["PASSWORD"], "note": "starter-synthetic" },
+  { "text": "Use password Welcome@2026 for first login", "expected": ["PASSWORD"], "note": "starter-synthetic" },
+  { "text": "Password - reset link bhej diya", "expected": [], "note": "starter-synthetic" },
+  { "text": "User entered wrong password 2 times", "expected": [], "note": "starter-synthetic" },
+  { "text": "Salary slip of March 2026 sent", "expected": [], "note": "starter-synthetic" },
+  { "text": "Branch IFSC and account update pending", "expected": [], "note": "starter-synthetic" }
+]
