@@ -4,13 +4,14 @@ const argon2 = require('argon2');
 const { rateLimit } = require('express-rate-limit');
 const { scan } = require('./scanner');
 const fixes = require('./fixes');
+const draftReminder = require('./assist');
 const Scan = require('./models/Scan');
 const User = require('./models/User');
 const Audit = require('./models/Audit');
 const Task = require('./models/Task');
 const { record, verify } = require('./audit');
 
-module.exports = function createApp(secret, auditKey) {
+module.exports = function createApp(secret, auditKey, { draft = draftReminder } = {}) {
   if (!secret || secret.length < 32) {
     throw new Error('JWT_SECRET kam se kam 32 characters');
   }
@@ -167,6 +168,26 @@ module.exports = function createApp(secret, auditKey) {
       return res.json(task);
     } catch (err) {
       console.error('Task approve error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.post('/tasks/:id/draft', allow('admin'), async (req, res) => {
+    try {
+      if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'galat id' });
+      }
+      const task = await Task.findById(req.params.id);
+      if (!task) {
+        return res.status(404).json({ error: 'task nahi mila' });
+      }
+      const text = await draft([{ type: task.type }]);
+      return res.json({ draft: text });
+    } catch (err) {
+      if (err.status === 503) {
+        return res.status(503).json({ error: err.message });
+      }
+      console.error('Draft error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });

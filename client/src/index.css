@@ -154,3 +154,15 @@ tr:last-child td {
   margin: 0;
   color: #dc2626;
 }
+
+.draft-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.draft-box p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}

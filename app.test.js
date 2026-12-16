@@ -7,6 +7,7 @@ const Audit = require('./models/Audit');
 const Task = require('./models/Task');
 const { scan } = require('./scanner');
 const fixes = require('./fixes');
+const draftReminder = require('./assist');
 
 const secret = 'x'.repeat(32);
 const auditKey = 'y'.repeat(32);
@@ -28,6 +29,36 @@ test('fixes deduplicates by finding type', () => {
   assert.deepStrictEqual(result.map((r) => r.type), ['PAN', 'PASSWORD']);
 });
 
+test('assist draftReminder sends only finding counts to LLM', async () => {
+  let capturedParams;
+  const fakeClient = {
+    messages: {
+      create: async (params) => {
+        capturedParams = params;
+        return {
+          content: [
+            { type: 'text', text: 'Kripya apna mailbox clean karein. ' },
+            { type: 'tool_use', id: 'ignored' },
+            { type: 'text', text: 'Dhanyavaad.' },
+          ],
+        };
+      },
+    },
+  };
+
+  const out = await draftReminder(
+    [{ type: 'PAN' }, { type: 'PAN' }, { type: 'PASSWORD' }],
+    fakeClient
+  );
+  assert.strictEqual(out, 'Kripya apna mailbox clean karein. Dhanyavaad.');
+  assert.ok(capturedParams.messages[0].content.includes('{"PAN":2,"PASSWORD":1}'));
+
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  await assert.rejects(draftReminder([{ type: 'PAN' }]), { status: 503 });
+  if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+});
+
 test('auth, roles, tasks aur raw value leak', async (t) => {
   t.mock.method(Scan, 'create', async () => {});
   const updateManyCalls = [];
@@ -39,7 +70,9 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
   t.mock.method(Audit, 'findOne', () => ({ sort: async () => null }));
   t.mock.method(Audit, 'create', async () => {});
 
-  const server = createApp(secret, auditKey).listen(0);
+  const server = createApp(secret, auditKey, {
+    draft: async (items) => `Reminder for ${items[0].type}`,
+  }).listen(0);
   t.after(() => server.close());
 
   const call = (path, role, body, method) =>
@@ -75,10 +108,24 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
     update: { status: 'pending', $unset: { approvedBy: 1 } },
   });
 
-  // Admin task approval validation & status checks
+  // Admin task approval & draft validation checks
   assert.strictEqual((await call('/tasks/bad-id/approve', 'admin', null, 'POST')).status, 400);
+  assert.strictEqual((await call('/tasks/bad-id/draft', 'admin', null, 'POST')).status, 400);
 
   const taskId = '507f1f77bcf86cd799439011';
+  assert.strictEqual((await call(`/tasks/${taskId}/draft`, 'scanner', null, 'POST')).status, 403);
+
+  t.mock.method(Task, 'findById', async (id) =>
+    id === taskId ? { _id: taskId, employeeId: 'emp-1', type: 'PAN' } : null
+  );
+  const draftOk = await call(`/tasks/${taskId}/draft`, 'admin', null, 'POST');
+  assert.strictEqual(draftOk.status, 200);
+  assert.deepStrictEqual(await draftOk.json(), { draft: 'Reminder for PAN' });
+  assert.strictEqual(
+    (await call('/tasks/507f1f77bcf86cd799439012/draft', 'admin', null, 'POST')).status,
+    404
+  );
+
   t.mock.method(Task, 'findOneAndUpdate', async (query) =>
     query._id === taskId
       ? { _id: taskId, employeeId: 'emp-1', type: 'PAN', status: 'approved', approvedBy: 'admin1' }

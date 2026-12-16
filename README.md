@@ -25,7 +25,7 @@ It is an independent student project, not affiliated with any bank.
 - [x] GitHub Actions CI (`.github/workflows/test.yml`)
 - [ ] Docker Compose runtime verification (`Dockerfile` and `docker-compose.yml` added; not yet run against a live local Docker daemon)
 - [ ] OCR for scanned documents (experimental, see `ocr.js`)
-- [ ] LLM/RAG policy assistant
+- [ ] LLM reminder draft assistant (`assist.js` + `POST /tasks/:id/draft` added; live Anthropic API call pending `ANTHROPIC_API_KEY` in `.env`)
 
 ## Quick start
 

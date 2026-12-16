@@ -8,6 +8,7 @@
     "test": "node --test app.test.js audit.test.js scanner.test.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "argon2": "^0.45.3",
     "dotenv": "^18.0.10",
     "express": "^4.21.2",

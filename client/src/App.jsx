@@ -4,6 +4,7 @@ export default function App() {
   const [token, setToken] = useState('');
   const [rows, setRows] = useState([]);
   const [tasks, setTasks] = useState([]);
+  const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -56,6 +57,12 @@ export default function App() {
       await load(token);
     });
 
+  const handleDraft = (taskId) =>
+    run(async () => {
+      const res = await api(`/tasks/${taskId}/draft`, token, { method: 'POST' });
+      setDraft(res.draft);
+    });
+
   if (!token) {
     return (
       <main className="auth-shell">
@@ -102,6 +109,7 @@ export default function App() {
               setToken('');
               setRows([]);
               setTasks([]);
+              setDraft('');
               setError('');
             }}
           >
@@ -169,14 +177,31 @@ export default function App() {
                     <td>{t.type}</td>
                     <td>{t.action}</td>
                     <td>
-                      <button type="button" disabled={loading} onClick={() => handleApprove(t._id)}>
-                        Approve
-                      </button>
+                      <div className="actions">
+                        <button type="button" disabled={loading} onClick={() => handleApprove(t._id)}>
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={loading}
+                          onClick={() => handleDraft(t._id)}
+                        >
+                          Draft
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {draft && (
+          <div className="draft-box">
+            <strong>Reminder draft (review before sending — never sent automatically):</strong>
+            <p>{draft}</p>
           </div>
         )}
       </section>
