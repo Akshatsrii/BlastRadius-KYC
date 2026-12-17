@@ -2,68 +2,53 @@
 
 > If this employee account is compromised today, what customer data gets exposed?
 
-BlastRadius KYC scans synthetic employee mailboxes for exposed Indian KYC data and credentials, scores per-employee risk before an account is compromised, tracks admin remediation approvals verified by re-scan, and logs every API action in an HMAC hash-chained audit trail.
+BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. It detects sensitive PII in synthetic mailboxes and scanned images, models downstream exposure with a BFS Blast Radius graph, enforces human-approved remediation verified by rescan, retrieves grounded policy clauses via hybrid BM25 + TF-IDF RAG, exposes tools over an official stdio MCP server, and records every API action in an HMAC hash-chained audit trail.
 
-**Status:** working prototype (local backend, MongoDB, React dashboard, unit tests, and standalone OCR/eval scripts verified).
+**Status:** full-stack prototype verified locally (backend APIs, MongoDB, LRU cache, async queue, BFS graph, hybrid RAG, stdio MCP server, React console, and 22 unit tests).
 
 ## Why
 
-In July 2026, Bank of Baroda reported that a compromised employee email account led to unauthorised access to certain data. This project explores how to measure and reduce what any single account can expose before a breach occurs.
+In July 2026, Bank of Baroda reported that a compromised employee email account led to unauthorised access to certain data. This project explores how to measure and minimize what any single employee account can expose before a breach occurs.
 
 It is an independent student project, not affiliated with any bank.
 
-## Features
+## Features & Architecture
 
-- [x] Detect Aadhaar (Verhoeff checksum, space/dash/dot formats, order-number prefix guard), PAN (case-insensitive, space/dash formats), and passwords
-- [x] Weighted risk score with cross-mail deduplication
-- [x] JWT (`HS256`) authentication, `scanner` / `admin` RBAC, Argon2id password hashes, and login rate limiting
-- [x] `POST /scan` returns only finding types and weights — raw PII and mail text are never returned or stored
-- [x] Per-employee latest risk ranking (`GET /risk`, `admin` only)
-- [x] Tamper-evident audit log with HMAC-SHA256 hash chain and unique `seq` retries (`GET /audit/verify`, request bodies never logged)
-- [x] Fix tasks with admin approval, verified by rescan (`pending` → `approved` → `verified`, or reopened to `pending` if data persists)
-- [x] React dashboard (`client/`, Vite proxy, exposure table, pending task approval, and reminder draft preview)
-- [x] GitHub Actions CI workflow (`.github/workflows/test.yml`, SHA-256 repo checkout + `npm test`)
-- [ ] Docker Compose runtime verification (`Dockerfile` and `docker-compose.yml` added; `docker compose config` validated, live container run pending local Docker daemon)
-- [ ] OCR for scanned documents (standalone `ocr.js` prototype tested with `tesseract.js` + `sharp`; deskewing and API integration pending)
-- [ ] Live LLM reminder assistant (`assist.js` + `POST /tasks/:id/draft` verified with mocked tests; live Anthropic API call pending `ANTHROPIC_API_KEY` in `.env`)
+- [x] **PII & Secret Scanner** ([scanner.js](scanner.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), PAN (`space`/`-`/case-insensitive + TitleCase guard), and credential detection with cross-mail deduplication; raw values are never returned or persisted.
+- [x] **Blast Radius Graph Engine** ([graph.js](graph.js), [models/AccessEdge.js](models/AccessEdge.js)): Adjacency-list + **BFS shortest-path reachability** ($O(V + E)$) computing hop-decayed `blastScore`, max hops, and downstream customer records exposed (`GET /blast-radius/:employeeId`, `POST /graph/edges`).
+- [x] **Hybrid Policy RAG** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): In-memory inverted index combining **BM25** ($k_1=1.5, b=0.75$) and **TF-IDF Cosine Similarity** over 8 banking KYC retention policies (`POST /rag/query`), grounding admin reminder drafts without sending raw PII.
+- [x] **O(1) TTL LRU Cache & Write Invalidation** ([cache.js](cache.js)): Caches `GET /risk` aggregation (`X-Cache: HIT | MISS`) and invalidates on `POST /scan`, `POST /scan/async`, and `POST /scan/image`.
+- [x] **Bounded Async Scan Queue** ([queue.js](queue.js)): Concurrency-limited worker queue with backpressure (`POST /scan/async` → `202 Accepted`, `GET /jobs/:id`).
+- [x] **OCR Image Scan Endpoint** ([ocr.js](ocr.js), `POST /scan/image`): Preprocesses uploaded images via `sharp` + `tesseract.js`, runs `scan()`, and discards raw OCR text immediately.
+- [x] **Bulk MongoDB Persistence & Compound Indexes** ([models/Scan.js](models/Scan.js), [models/Task.js](models/Task.js)): Index-backed `/risk` aggregation and `Task.bulkWrite` upserts with rescan state machine (`pending` → `approved` → `verified` or reopened to `pending`).
+- [x] **Tamper-Evident Audit Hash Chain** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining with up to 5 `E11000` race retries (`GET /audit/verify`, `GET /audit/logs`).
+- [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing `scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, and `verify_audit_chain`.
+- [x] **Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/BlastGraph.jsx](client/src/BlastGraph.jsx)):
+  - **Admin console:** KPI strip, searchable risk ranking, interactive SVG Blast Radius hop graph + edge editor, task approval & Policy-RAG draft preview, Policy RAG search, and live HMAC audit verifier/table.
+  - **Scanner console:** Sync text scan, async job queue polling, and OCR KYC image upload.
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 checkout + `npm test` (22 tests).
+- [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
+- [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
 ## API overview
 
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
-| `POST /login` | Public (rate-limited) | Verify credentials with Argon2id and issue 1h JWT |
-| `POST /scan` | `scanner` | Scan `mails`, save `{ type, weight }` + `risk`, update/reopen tasks |
-| `GET /risk` | `admin` | Latest risk score per employee, highest risk first |
+| `GET /health` | Public | Cache, queue, and policy-chunk telemetry |
+| `POST /login` | Public (rate-limited) | Argon2id check → 1h JWT + `{ username, role }` |
+| `POST /scan` | `scanner` | Sync scan, `Task.bulkWrite`, rescan task verification, cache invalidation |
+| `POST /scan/async` | `scanner` | Enqueue scan on bounded `JobQueue` (`202 Accepted`) |
+| `POST /scan/image` | `scanner` | Sharp + Tesseract OCR scan on base64 image (raw text discarded) |
+| `GET /jobs/:id` | `scanner`, `admin` | Poll async scan job status |
+| `GET /risk` | `admin` | LRU-cached employee risk ranking (`X-Cache: HIT/MISS`) |
+| `GET /blast-radius/:employeeId` | `admin` | BFS shortest-path downstream exposure analysis |
+| `POST /graph/edges` | `admin` | Upsert custom access graph edge |
 | `GET /tasks` | `admin` | List pending remediation tasks |
-| `POST /tasks/:id/approve` | `admin` | Approve a pending fix task (verified on next rescan) |
-| `POST /tasks/:id/draft` | `admin` | Draft polite reminder using finding counts only (never raw PII) |
-| `GET /audit/verify` | `admin` | Verify HMAC hash chain (`firstBadIndex: -1` if intact) |
-
-## Repository structure
-
-```text
-BlastRadius/
-├── app.js               # Express app factory, RBAC middleware, routes, audit hook
-├── app.test.js          # Auth, RBAC, raw-PII leak, task rescan, and draft tests
-├── audit.js             # Serialized HMAC hash-chain writer (seq + E11000 retry) & verifier
-├── audit.test.js        # Hash-chain verification, tamper, gap, and race-retry tests
-├── assist.js            # Anthropic reminder draft helper (counts-only prompt)
-├── demo.js              # End-to-end flow script (scan -> approve -> clean/dirty rescan -> audit)
-├── evaluate.js          # Randomized synthetic precision/recall evaluator
-├── evalset.js           # Precision/recall runner for labeled JSON test sets
-├── evalset.json         # 18-case starter synthetic set (replace with 30+ unseen cases)
-├── fixes.js             # Deterministic finding-to-action mapping
-├── ocr.js               # Standalone Tesseract.js + Sharp preprocessing prototype
-├── scanner.js           # Verhoeff Aadhaar, PAN, and password detectors
-├── scanner.test.js      # Scanner unit tests
-├── seed.js              # CLI user seeder (Argon2id hashes)
-├── server.js            # Production entrypoint (dotenv + MongoDB + Express)
-├── models/              # Mongoose schemas: Audit.js, Scan.js, Task.js, User.js
-├── client/              # Vite + React admin dashboard
-├── Dockerfile           # Node 22 container image
-├── docker-compose.yml   # API + MongoDB 7 compose config
-└── .github/workflows/   # CI workflow (test.yml)
-```
+| `POST /tasks/:id/approve` | `admin` | Approve pending task (verified on next clean rescan) |
+| `POST /tasks/:id/draft` | `admin` | Draft reminder with Claude + Policy RAG citations |
+| `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
+| `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
+| `GET /audit/logs` | `admin` | Paginated latest audit trail entries |
 
 ## Quick start
 
@@ -71,80 +56,43 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test
+npm test               # runs 22 tests across 7 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
 ```
 
-In a second terminal, start the React dashboard:
+Start the React security console in a second terminal:
 
 ```bash
 cd client && npm run dev
 ```
 
-Or run the end-to-end flow against a running server + MongoDB:
+Run the stdio MCP server (for MCP clients like Claude Desktop / Cursor / Antigravity):
+
+```bash
+npm run mcp
+```
+
+Or run the end-to-end synthetic flow script against a running server + MongoDB:
 
 ```bash
 node demo.js
 ```
 
-## Evaluation
+## Evaluation & OCR metrics
 
-`node evaluate.js` and `node evalset.js evalset.json` measure per-type precision and recall on synthetic cases:
-
-- On the 18-case starter `evalset.json` (which added dot-separated Aadhaar, space/dash-separated PAN, bare `password <secret>`, and `boarding pass 4B` / `bus pass 2026` false-positive traps), `PAN` recall improved from `0.75` to `1.00` and `PASSWORD` precision improved from `0.75` to `1.00`.
-- Because these cases were written alongside the regex fixes, the numbers are optimistic. Known remaining regex gaps include all-letter passwords (`admin password: mysecretpass` missed) and `pass is <year>` prose (`your bus pass is 2026 valid` false positive).
-- Replace or expand `evalset.json` with 30+ unseen examples written by someone else for an independent score.
-
-## OCR prototype (`node ocr.js <image>`)
-
-Tested on 3 synthetic images containing `"PAN ABCDE1234F"` before and after `sharp` preprocessing (raw OCR text is never logged or saved):
-
-| Image Condition | Before (Raw) | After (`sharp`) |
-| :--- | :---: | :--- |
-| Clean high-contrast screenshot | `Confidence: 91`, `['PAN']` | `Confidence: 91`, `['PAN']` |
-| Tilted (14°, lower contrast) | `Confidence: 0`, `[]` | `Confidence: 0`, `[]` |
-| Blurry & low-light | `Confidence: 0`, `[]` | `Confidence: 78`, `['PAN']` |
+- `node evaluate.js` & `node evalset.js evalset.json` measure per-type precision and recall (`1.00 / 1.00` on the 18-case starter set after fixing dotted Aadhaar, spaced/dashed PAN, and `boarding pass 4B` / `bus pass 2026` false positives). Because these cases were written alongside the regex updates, an independent 30+ case set from another author is still needed.
+- `node ocr.js <image>` (`tesseract.js` + `sharp`) improved blurry/low-light `"PAN ABCDE1234F"` detection from `Confidence: 0` (`[]`) to `Confidence: 78` (`['PAN']`), while clean screenshots stayed at `91` (`['PAN']`) and `14°` tilted images remained `0` (`[]`) because EXIF `.rotate()` does not deskew arbitrary tilt angles.
 
 ## Known limitations
 
-- Pattern matching only. Reworded or obfuscated secrets (and all-letter passwords without digits/symbols) are missed.
-- Risk weights are assumptions, not validated.
-- The audit chain uses unique `seq` numbers with up to 5 duplicate-key retries (high write contention can exceed 5 retries) and detects edits or deletions in the middle of the log, not truncation at the end.
-- A rescan with only some mails can wrongly mark a task as verified. Each scan is assumed to cover the whole mailbox.
-- Cleanup is simulated. The tool does not delete real mail.
-- OCR preprocessing via `sharp` does not deskew tilted photos (`14°` still missed) and can confuse `0`/`O` or `1`/`I`.
-- Does not prevent account compromise. MFA and monitoring are still needed.
-
-## Demo
-
-Sample verified output from `node demo.js`:
-
-```text
-1. Pehla scan (demo-emp): {
-  risk: 22,
-  findings: [ { type: 'PAN', weight: 7 }, { type: 'PASSWORD', weight: 15 } ]
-}
-2. Tasks: [
-  'Password turant badlo, phir mail delete karo',
-  'PAN wali mail hatao ya mask karke bhejo'
-]
-3. Approved: 2
-4. Cleanup ke baad scan: { risk: 0, findings: [] }
-5. Remaining pending (demo-emp): 0
-6. Dirty rescan reopened pending (demo-emp-2): [ 'PAN:pending' ]
-7. Audit: { entries: 36, firstBadIndex: -1 }
-```
-
-- Demo video: *(add 2-minute walkthrough link here)*
-- Screenshots: *(add 2 dashboard screenshots here — exposure table & pending fix approvals)*
-
-## Tech stack
-
-Current: Node.js, Express, MongoDB (Mongoose), JWT, Argon2, express-rate-limit, React (Vite), Tesseract.js + Sharp (`ocr.js`), `@anthropic-ai/sdk` (`assist.js`, mocked in tests), GitHub Actions.
-Planned: OCR API integration with deskewing, live LLM/RAG policy assistant, Docker Compose runtime verification.
+- Pattern matching misses reworded/obfuscated secrets and all-letter passwords without symbols/digits (`admin password: mysecretpass`), while `pass is <year>` prose can still false-positive.
+- Risk weights and default graph topology counts are synthetic assumptions, not validated on real bank telemetry.
+- Audit hash chain uses unique `seq` numbers with up to 5 duplicate-key retries and detects mid-log tampering, not truncation of newest tail entries without an external anchor.
+- Partial-mailbox rescans can prematurely mark approved tasks `verified`; each scan is assumed to cover the full mailbox.
+- Cleanup is simulated; the system does not delete real emails or prevent account compromise without MFA and monitoring.
 
 ## Data safety
 
-Use **synthetic data only**. Never add real customer data or leaked breach data to this repository, its tests or issues.
+Use **synthetic data only**. Never add real customer data, leaked breach dumps, or API keys to this repository.

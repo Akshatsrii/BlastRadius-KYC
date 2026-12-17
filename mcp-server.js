@@ -1,0 +1,155 @@
+require('dotenv').config();
+const mongoose = require('mongoose');
+const { z } = require('zod');
+const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
+const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
+const { scan } = require('./scanner');
+const { PolicyRag } = require('./rag');
+const { analyzeBlastRadius } = require('./graph');
+const { verify } = require('./audit');
+const Scan = require('./models/Scan');
+const Audit = require('./models/Audit');
+const AccessEdge = require('./models/AccessEdge');
+
+function jsonResult(payload) {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+  };
+}
+
+function createMcpTools({
+  rag = new PolicyRag(),
+  auditKey = process.env.AUDIT_KEY || '',
+  ensureDb = async () => {
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius');
+    }
+  },
+} = {}) {
+  return {
+    scan_text: async ({ mails }) => {
+      const findings = scan(mails);
+      const risk = findings.reduce((s, f) => s + f.weight, 0);
+      return jsonResult({ risk, findings });
+    },
+
+    query_security_policy: async ({ query, topK = 3 }) => {
+      const matches = rag.retrieve(query, topK);
+      return jsonResult({ query, matches });
+    },
+
+    get_blast_radius: async ({ employeeId }) => {
+      let edges = [];
+      try {
+        await ensureDb();
+        edges = await AccessEdge.find().lean();
+      } catch {
+        // Fallback to default topology when MongoDB is unavailable
+        edges = [];
+      }
+      return jsonResult(analyzeBlastRadius(employeeId, edges));
+    },
+
+    get_risk_ranking: async () => {
+      await ensureDb();
+      const list = await Scan.aggregate([
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: '$employeeId',
+            risk: { $first: '$risk' },
+            findings: { $first: '$findings' },
+            scannedAt: { $first: '$createdAt' },
+          },
+        },
+        { $sort: { risk: -1 } },
+      ]);
+      return jsonResult(list);
+    },
+
+    verify_audit_chain: async () => {
+      if (!auditKey || auditKey.length < 32) {
+        return jsonResult({ error: 'AUDIT_KEY (32+ chars) not configured' });
+      }
+      await ensureDb();
+      const entries = await Audit.find().sort({ seq: 1 }).lean();
+      return jsonResult({ entries: entries.length, firstBadIndex: verify(entries, auditKey) });
+    },
+  };
+}
+
+function buildMcpServer(options = {}) {
+  const server = new McpServer({
+    name: 'blastradius-kyc',
+    version: '1.0.0',
+  });
+  const tools = createMcpTools(options);
+
+  server.registerTool(
+    'scan_text',
+    {
+      title: 'Scan Text for KYC PII',
+      description: 'Scan synthetic text/emails for Aadhaar, PAN, and credentials. Never returns raw PII.',
+      inputSchema: { mails: z.array(z.string()).min(1) },
+    },
+    tools.scan_text
+  );
+
+  server.registerTool(
+    'query_security_policy',
+    {
+      title: 'Query KYC Security Policy (RAG)',
+      description: 'Retrieve grounded KYC data-retention and remediation policy clauses via hybrid BM25 + TF-IDF search.',
+      inputSchema: {
+        query: z.string().min(2),
+        topK: z.number().int().min(1).max(8).optional(),
+      },
+    },
+    tools.query_security_policy
+  );
+
+  server.registerTool(
+    'get_blast_radius',
+    {
+      title: 'Analyze Employee Blast Radius',
+      description: 'Run BFS shortest-path reachability from an employee node to downstream mailboxes, drives, and KYC vaults.',
+      inputSchema: { employeeId: z.string().min(1) },
+    },
+    tools.get_blast_radius
+  );
+
+  server.registerTool(
+    'get_risk_ranking',
+    {
+      title: 'Get Employee Risk Ranking',
+      description: 'Return per-employee latest scan risk scores ordered highest-risk first.',
+      inputSchema: {},
+    },
+    tools.get_risk_ranking
+  );
+
+  server.registerTool(
+    'verify_audit_chain',
+    {
+      title: 'Verify Audit Hash Chain',
+      description: 'Verify HMAC-SHA256 sequential audit log integrity.',
+      inputSchema: {},
+    },
+    tools.verify_audit_chain
+  );
+
+  return server;
+}
+
+if (require.main === module) {
+  (async () => {
+    const server = buildMcpServer();
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+  })().catch((err) => {
+    console.error('MCP server failed:', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { buildMcpServer, createMcpTools };

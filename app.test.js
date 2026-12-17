@@ -5,6 +5,7 @@ const createApp = require('./app');
 const Scan = require('./models/Scan');
 const Audit = require('./models/Audit');
 const Task = require('./models/Task');
+const AccessEdge = require('./models/AccessEdge');
 const { scan } = require('./scanner');
 const fixes = require('./fixes');
 const draftReminder = require('./assist');
@@ -29,7 +30,7 @@ test('fixes deduplicates by finding type', () => {
   assert.deepStrictEqual(result.map((r) => r.type), ['PAN', 'PASSWORD']);
 });
 
-test('assist draftReminder sends only finding counts to LLM', async () => {
+test('assist draftReminder sends only finding counts and policy citations to LLM', async () => {
   let capturedParams;
   const fakeClient = {
     messages: {
@@ -48,10 +49,12 @@ test('assist draftReminder sends only finding counts to LLM', async () => {
 
   const out = await draftReminder(
     [{ type: 'PAN' }, { type: 'PAN' }, { type: 'PASSWORD' }],
-    fakeClient
+    fakeClient,
+    [{ id: 'POL-02', title: 'PAN Retention', content: 'Mask PAN in CRM.' }]
   );
   assert.strictEqual(out, 'Kripya apna mailbox clean karein. Dhanyavaad.');
   assert.ok(capturedParams.messages[0].content.includes('{"PAN":2,"PASSWORD":1}'));
+  assert.ok(capturedParams.messages[0].content.includes('[POL-02]'));
 
   const prevKey = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
@@ -59,19 +62,32 @@ test('assist draftReminder sends only finding counts to LLM', async () => {
   if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
 });
 
-test('auth, roles, tasks aur raw value leak', async (t) => {
+test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', async (t) => {
   t.mock.method(Scan, 'create', async () => {});
+  t.mock.method(Scan, 'aggregate', async () => [
+    { _id: 'emp-1', risk: 7, findings: [{ type: 'PAN', weight: 7 }], scannedAt: new Date().toISOString() },
+  ]);
+  t.mock.method(Scan, 'findOne', () => ({
+    sort: () => ({ lean: async () => ({ risk: 7, findings: [{ type: 'PAN', weight: 7 }] }) }),
+  }));
+  t.mock.method(AccessEdge, 'find', () => ({ lean: async () => [] }));
+
   const updateManyCalls = [];
   t.mock.method(Task, 'updateMany', async (filter, update) => {
     updateManyCalls.push({ filter, update });
     return {};
   });
-  t.mock.method(Task, 'updateOne', async () => ({}));
+  const bulkCalls = [];
+  t.mock.method(Task, 'bulkWrite', async (ops) => {
+    bulkCalls.push(ops);
+    return {};
+  });
   t.mock.method(Audit, 'findOne', () => ({ sort: async () => null }));
   t.mock.method(Audit, 'create', async () => {});
 
   const server = createApp(secret, auditKey, {
-    draft: async (items) => `Reminder for ${items[0].type}`,
+    draft: async (items, _c, cites) => `Reminder for ${items[0].type} (${cites[0]?.id})`,
+    scanImage: async () => ({ confidence: 88, findings: [{ type: 'PAN', weight: 7 }] }),
   }).listen(0);
   t.after(() => server.close());
 
@@ -92,10 +108,22 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
   assert.strictEqual((await call('/risk', 'scanner')).status, 403);
   assert.strictEqual((await call('/tasks', 'scanner')).status, 403);
   assert.strictEqual((await call('/audit/verify', 'scanner')).status, 403);
+  assert.strictEqual((await call('/blast-radius/emp-1', 'scanner')).status, 403);
+
+  // Cache MISS -> HIT -> invalidated by POST /scan
+  const rMiss = await call('/risk', 'admin');
+  assert.strictEqual(rMiss.status, 200);
+  assert.strictEqual(rMiss.headers.get('x-cache'), 'MISS');
+  const rHit = await call('/risk', 'admin');
+  assert.strictEqual(rHit.headers.get('x-cache'), 'HIT');
 
   const res = await call('/scan', 'scanner', body);
   assert.strictEqual(res.status, 200);
   assert.ok(!(await res.text()).includes('ABCDE1234F'));
+  assert.strictEqual(bulkCalls.length, 1);
+
+  const rAfterScan = await call('/risk', 'admin');
+  assert.strictEqual(rAfterScan.headers.get('x-cache'), 'MISS');
 
   // Verify rescan updates approved tasks (missing -> verified, still present -> pending)
   assert.strictEqual(updateManyCalls.length, 2);
@@ -108,6 +136,36 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
     update: { status: 'pending', $unset: { approvedBy: 1 } },
   });
 
+  // Async background scan queue + job status polling
+  const asyncRes = await call('/scan/async', 'scanner', body);
+  assert.strictEqual(asyncRes.status, 202);
+  const { jobId } = await asyncRes.json();
+  await new Promise((r) => setTimeout(r, 40));
+  const jobRes = await call(`/jobs/${jobId}`, 'scanner');
+  assert.strictEqual(jobRes.status, 200);
+  assert.strictEqual((await jobRes.json()).status, 'completed');
+
+  // OCR image scan route
+  const imgRes = await call('/scan/image', 'scanner', {
+    employeeId: 'emp-1',
+    imageBase64: Buffer.from('fake-png-bytes').toString('base64'),
+  });
+  assert.strictEqual(imgRes.status, 200);
+  const imgData = await imgRes.json();
+  assert.strictEqual(imgData.confidence, 88);
+  assert.strictEqual(imgData.risk, 7);
+
+  // Blast radius & Policy RAG routes
+  const brRes = await call('/blast-radius/emp-1', 'admin');
+  assert.strictEqual(brRes.status, 200);
+  const brData = await brRes.json();
+  assert.strictEqual(brData.root, 'emp-1');
+  assert.strictEqual(brData.scanRisk, 7);
+
+  const ragRes = await call('/rag/query', 'admin', { query: 'Aadhaar vault retention' });
+  assert.strictEqual(ragRes.status, 200);
+  assert.strictEqual((await ragRes.json()).matches[0].id, 'POL-01');
+
   // Admin task approval & draft validation checks
   assert.strictEqual((await call('/tasks/bad-id/approve', 'admin', null, 'POST')).status, 400);
   assert.strictEqual((await call('/tasks/bad-id/draft', 'admin', null, 'POST')).status, 400);
@@ -116,11 +174,13 @@ test('auth, roles, tasks aur raw value leak', async (t) => {
   assert.strictEqual((await call(`/tasks/${taskId}/draft`, 'scanner', null, 'POST')).status, 403);
 
   t.mock.method(Task, 'findById', async (id) =>
-    id === taskId ? { _id: taskId, employeeId: 'emp-1', type: 'PAN' } : null
+    id === taskId ? { _id: taskId, employeeId: 'emp-1', type: 'PAN', action: 'Mask PAN' } : null
   );
   const draftOk = await call(`/tasks/${taskId}/draft`, 'admin', null, 'POST');
   assert.strictEqual(draftOk.status, 200);
-  assert.deepStrictEqual(await draftOk.json(), { draft: 'Reminder for PAN' });
+  const draftPayload = await draftOk.json();
+  assert.ok(draftPayload.draft.startsWith('Reminder for PAN'));
+  assert.ok(draftPayload.citations.length >= 1);
   assert.strictEqual(
     (await call('/tasks/507f1f77bcf86cd799439012/draft', 'admin', null, 'POST')).status,
     404

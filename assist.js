@@ -14,22 +14,29 @@ function getClient() {
   return defaultClient;
 }
 
-// Only finding types and counts are sent to the LLM — never mail text or raw PII
-async function draftReminder(findings, client = getClient()) {
+// Only finding types, counts, and internal policy clauses go to the LLM — never mail text or raw PII
+async function draftReminder(findings, client = getClient(), citations = []) {
   const counts = {};
   for (const f of findings) {
     counts[f.type] = (counts[f.type] || 0) + 1;
   }
 
+  const policyContext =
+    citations.length > 0
+      ? ` Relevant policy references: ${citations
+          .map((c) => `[${c.id}] ${c.title}: ${c.content}`)
+          .join(' | ')}`
+      : '';
+
   const msg = await client.messages.create({
     model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
     max_tokens: 400,
     system:
-      'Tum bank ke security team ke liye employee ko bheja jaane wala chhota, vinamra reminder likhte ho. Sirf diye gaye counts use karo. Koi number ya detail khud mat banao. Blame mat karo.',
+      'Tum bank ke security team ke liye employee ko bheja jaane wala chhota, vinamra reminder likhte ho. Sirf diye gaye counts aur policy references use karo. Koi number ya detail khud mat banao. Blame mat karo.',
     messages: [
       {
         role: 'user',
-        content: `Mailbox scan mein ye mila: ${JSON.stringify(counts)}. Reminder ka draft likho.`,
+        content: `Mailbox scan mein ye mila: ${JSON.stringify(counts)}.${policyContext} Reminder ka draft likho.`,
       },
     ],
   });

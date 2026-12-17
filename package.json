@@ -5,10 +5,12 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test app.test.js audit.test.js scanner.test.js"
+    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js",
+    "mcp": "node mcp-server.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "argon2": "^0.45.3",
     "dotenv": "^18.0.10",
     "express": "^4.21.2",
