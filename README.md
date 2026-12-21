@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** full-stack prototype verified locally (`22` backend tests across `7` suites, `oxlint` `0` errors, Vite build, live MongoDB E2E flow, and live MCP stdio handshake).
+**Status:** full-stack prototype verified locally (`25` backend tests across `8` suites, `oxlint` `0` errors, Vite build, live MongoDB E2E flow, and live MCP stdio handshake).
 
 ---
 
@@ -130,7 +130,7 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **Fix Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): `pending` → `approved` → `verified` (or reopened `pending`).
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 5 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, `verify_audit_chain`).
 - [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, risk table, interactive SVG Blast Radius graph, approvals, RAG search, audit export/verifier, SRE Telemetry tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`23` tests).
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`25` tests).
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
@@ -184,6 +184,7 @@ BlastRadius/
 ├── mcp-server.js        # Official stdio MCP server exposing 5 BlastRadius tools
 ├── mcp.test.js          # MCP tool handler & zero-PII tests
 ├── metrics.js           # Bounded circular ring-buffer p50/p95/p99 latency & Prometheus exporter
+├── metrics.test.js      # Ring-buffer percentile, Prometheus, and Shannon entropy tests
 ├── ocr.js               # Sharp + Tesseract.js OCR prototype & buffer scanner
 ├── queue.js             # Bounded in-process async worker queue with backpressure
 ├── rag.js               # Hybrid BM25 + TF-IDF Cosine policy retriever
@@ -212,7 +213,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 23 tests across 7 suites
+npm test               # runs 25 tests across 8 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
@@ -229,6 +230,35 @@ Run the stdio MCP server (for MCP clients like Claude Desktop / Cursor / Antigra
 ```bash
 npm run mcp
 ```
+
+Example MCP client configuration:
+
+```json
+{
+  "mcpServers": {
+    "blastradius-kyc": {
+      "command": "node",
+      "args": ["mcp-server.js"],
+      "cwd": "/path/to/BlastRadius",
+      "env": {
+        "MONGO_URI": "mongodb://127.0.0.1:27017/blastradius",
+        "AUDIT_KEY": "<your-32-plus-char-audit-key>"
+      }
+    }
+  }
+}
+```
+
+### HTTP Status Reference
+
+| Code | Meaning |
+| :--- | :--- |
+| `400` | Invalid request body, query, or malformed 24-hex ObjectId |
+| `401` | Missing, expired, or invalid JWT (`HS256`) |
+| `403` | Authenticated user lacks required role (`admin` vs `scanner`) |
+| `404` | Task or async scan job ID not found |
+| `429` | Login rate-limit exceeded or async `JobQueue` backpressure active |
+| `503` | `ANTHROPIC_API_KEY` not configured for `/tasks/:id/draft` |
 
 Or run the end-to-end synthetic flow script against a running server + MongoDB:
 
