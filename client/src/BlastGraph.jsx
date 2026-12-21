@@ -46,6 +46,12 @@ export default function BlastGraph({ graph }) {
         </div>
       </div>
 
+      <div className="graph-legend" aria-label="Graph node legend">
+        <span><i className="dot dot-cyan" /> Employee / Mailbox</span>
+        <span><i className="dot dot-amber" /> Shared Drive</span>
+        <span><i className="dot dot-red" /> KYC Vault</span>
+      </div>
+
       <div className="svg-wrap">
         <svg viewBox={`0 0 ${width} ${height}`} className="graph-svg" role="img" aria-label="Blast radius graph">
           {(graph.edges || []).map((edge, idx) => {
