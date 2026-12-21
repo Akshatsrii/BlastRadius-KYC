@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { apiRequest } from './api';
 import BlastGraph from './BlastGraph';
-
-const PRESET_QUERIES = [
-  'Aadhaar masked vault email prohibition',
-  'Exposed password rotation before deletion',
-  'Rescan verified vs reopened pending',
-  'OCR scanned KYC hygiene',
-];
+import ScannerConsole from './components/ScannerConsole';
+import TasksPanel from './components/TasksPanel';
+import PolicyRagPanel from './components/PolicyRagPanel';
+import AuditPanel from './components/AuditPanel';
+import TelemetryPanel from './components/TelemetryPanel';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
@@ -17,6 +15,7 @@ export default function App() {
   const [auditVerify, setAuditVerify] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [health, setHealth] = useState(null);
+  const [metrics, setMetrics] = useState(null);
   const [cacheStatus, setCacheStatus] = useState('');
   const [selectedGraph, setSelectedGraph] = useState(null);
   const [search, setSearch] = useState('');
@@ -25,14 +24,6 @@ export default function App() {
   const [ragQuery, setRagQuery] = useState('');
   const [ragMatches, setRagMatches] = useState([]);
 
-  // Scanner console state
-  const [scanEmpId, setScanEmpId] = useState('emp-demo');
-  const [scanMails, setScanMails] = useState('PAN ABCDE1234F\npassword: Test@123');
-  const [scanOutput, setScanOutput] = useState(null);
-  const [asyncJob, setAsyncJob] = useState(null);
-  const [ocrOutput, setOcrOutput] = useState(null);
-
-  // Edge builder state
   const [edgeTo, setEdgeTo] = useState('drive:branch-loans-2026');
   const [edgeRecords, setEdgeRecords] = useState('1500');
 
@@ -40,12 +31,13 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   async function loadAdminData(token) {
-    const [riskRes, taskRes, verifyRes, logsRes, healthRes] = await Promise.all([
+    const [riskRes, taskRes, verifyRes, logsRes, healthRes, metricsRes] = await Promise.all([
       apiRequest('/risk', token),
       apiRequest('/tasks', token),
       apiRequest('/audit/verify', token),
       apiRequest('/audit/logs?limit=20', token),
       apiRequest('/health'),
+      apiRequest('/metrics', token),
     ]);
     setRows(riskRes.data);
     setCacheStatus(riskRes.cacheHeader || '');
@@ -53,6 +45,7 @@ export default function App() {
     setAuditVerify(verifyRes.data);
     setAuditLogs(logsRes.data);
     setHealth(healthRes.data);
+    setMetrics(metricsRes.data);
   }
 
   async function runAction(fn) {
@@ -86,12 +79,10 @@ export default function App() {
     setTasks([]);
     setAuditVerify(null);
     setAuditLogs([]);
+    setMetrics(null);
     setSelectedGraph(null);
     setDraftResult(null);
     setRagMatches([]);
-    setScanOutput(null);
-    setAsyncJob(null);
-    setOcrOutput(null);
     setError('');
   }
 
@@ -136,7 +127,6 @@ export default function App() {
         const { data } = await apiRequest(`/tasks/${taskId}/draft`, auth.token, { method: 'POST' });
         setDraftResult(data);
       } catch (err) {
-        // Still surface grounded Policy RAG citations if Anthropic key is unconfigured
         const task = tasks.find((t) => t._id === taskId);
         if (task) {
           const { data: ragData } = await apiRequest('/rag/query', auth.token, {
@@ -165,58 +155,11 @@ export default function App() {
       setRagMatches(data.matches);
     });
 
-  const handleSyncScan = (e) => {
-    e.preventDefault();
-    runAction(async () => {
-      const mails = scanMails.split('\n').filter((line) => line.trim().length > 0);
-      const { data } = await apiRequest('/scan', auth.token, {
-        method: 'POST',
-        body: JSON.stringify({ employeeId: scanEmpId, mails }),
-      });
-      setScanOutput(data);
-    });
-  };
-
-  const handleAsyncScan = () =>
-    runAction(async () => {
-      const mails = scanMails.split('\n').filter((line) => line.trim().length > 0);
-      const { data } = await apiRequest('/scan/async', auth.token, {
-        method: 'POST',
-        body: JSON.stringify({ employeeId: scanEmpId, mails }),
-      });
-      setAsyncJob(data);
-      setTimeout(async () => {
-        try {
-          const { data: polled } = await apiRequest(`/jobs/${data.jobId}`, auth.token);
-          setAsyncJob(polled);
-        } catch {
-          // ignore transient poll error
-        }
-      }, 250);
-    });
-
-  const handleImageUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    runAction(async () => {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('File read failed'));
-        reader.readAsDataURL(file);
-      });
-      const { data } = await apiRequest('/scan/image', auth.token, {
-        method: 'POST',
-        body: JSON.stringify({ employeeId: scanEmpId, imageBase64: base64 }),
-      });
-      setOcrOutput(data);
-    });
-  };
-
   if (!auth) {
     return (
       <main className="auth-shell">
         <form className="card" onSubmit={handleLogin}>
+          <div className="brand-badge">DSPM • Zero-PII Architecture</div>
           <h1>BlastRadius KYC</h1>
           <p className="subtitle">Pre-breach exposure, blast graph & policy compliance console</p>
           <input name="username" placeholder="Username (admin1 / scanner1)" autoComplete="username" required />
@@ -237,71 +180,7 @@ export default function App() {
   }
 
   if (auth.role === 'scanner') {
-    return (
-      <main className="dashboard">
-        <header className="dash-header">
-          <div>
-            <h1>Scanner Ingestion Console</h1>
-            <p className="subtitle">
-              Signed in as <code>{auth.username}</code> (scanner role — raw PII is never returned or stored)
-            </p>
-          </div>
-          <button type="button" className="secondary" onClick={handleLogout}>Logout</button>
-        </header>
-
-        {error && <p className="error" role="alert">{error}</p>}
-
-        <section className="panel-grid">
-          <form className="panel" onSubmit={handleSyncScan}>
-            <h2>Mailbox Text Scan</h2>
-            <label>
-              Employee ID
-              <input value={scanEmpId} onChange={(e) => setScanEmpId(e.target.value)} required />
-            </label>
-            <label>
-              Synthetic Emails (one per line)
-              <textarea
-                rows={4}
-                value={scanMails}
-                onChange={(e) => setScanMails(e.target.value)}
-              />
-            </label>
-            <div className="actions">
-              <button type="submit" disabled={loading}>Run Sync Scan</button>
-              <button type="button" className="secondary" disabled={loading} onClick={handleAsyncScan}>
-                Queue Async Job
-              </button>
-            </div>
-            {scanOutput && (
-              <div className="result-box">
-                <b>Sync Result:</b> Risk <code>{scanOutput.risk}</code> • Findings:{' '}
-                {scanOutput.findings.map((f) => `${f.type}(${f.weight})`).join(', ') || 'Clean'}
-              </div>
-            )}
-            {asyncJob && (
-              <div className="result-box">
-                <b>Job {asyncJob.id || asyncJob.jobId}:</b> <code>{asyncJob.status}</code>
-                {asyncJob.result && ` • Risk ${asyncJob.result.risk}`}
-              </div>
-            )}
-          </form>
-
-          <div className="panel">
-            <h2>OCR Scanned KYC Image</h2>
-            <p className="subtitle">
-              Preprocesses image via Sharp + Tesseract OCR and discards raw text immediately.
-            </p>
-            <input type="file" accept="image/*" onChange={handleImageUpload} disabled={loading} />
-            {ocrOutput && (
-              <div className="result-box">
-                <b>Confidence:</b> {ocrOutput.confidence}% • <b>Risk:</b> {ocrOutput.risk} •{' '}
-                <b>Findings:</b> {ocrOutput.findings.map((f) => f.type).join(', ') || 'Clean'}
-              </div>
-            )}
-          </div>
-        </section>
-      </main>
-    );
+    return <ScannerConsole auth={auth} onLogout={handleLogout} />;
   }
 
   const filteredRows = rows.filter((r) => {
@@ -324,6 +203,7 @@ export default function App() {
             Admin: <code>{auth.username}</code>
             {cacheStatus && <> • Risk Cache: <code>{cacheStatus}</code></>}
             {health && <> • Policy Chunks: <code>{health.policyChunks}</code></>}
+            {metrics && <> • p95: <code>{metrics.latencyMs?.p95 ?? 0}ms</code></>}
           </p>
         </div>
         <div className="actions">
@@ -395,6 +275,13 @@ export default function App() {
         >
           Audit Log
         </button>
+        <button
+          type="button"
+          className={tab === 'telemetry' ? 'tab active' : 'tab'}
+          onClick={() => setTab('telemetry')}
+        >
+          SRE Telemetry
+        </button>
       </nav>
 
       {error && <p className="error" role="alert">{error}</p>}
@@ -404,7 +291,7 @@ export default function App() {
           <div className="toolbar">
             <input
               type="search"
-              placeholder="Filter by employeeId or finding (e.g. PAN, PASSWORD)..."
+              placeholder="Filter by employeeId or finding (e.g. PAN, PASSWORD, API_SECRET)..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -478,161 +365,36 @@ export default function App() {
       )}
 
       {tab === 'tasks' && (
-        <section>
-          <p className="subtitle">
-            Approval authorizes remediation — re-scan moves tasks to <code>verified</code> (or reopens as <code>pending</code> if PII persists).
-          </p>
-          {tasks.length === 0 ? (
-            <p className="empty">Koi pending fix task nahi hai.</p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Employee</th>
-                    <th>Type</th>
-                    <th>Suggested fix</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.map((t) => (
-                    <tr key={t._id}>
-                      <td><code>{t.employeeId}</code></td>
-                      <td>{t.type}</td>
-                      <td>{t.action}</td>
-                      <td>
-                        <div className="actions">
-                          <button type="button" disabled={loading} onClick={() => handleApprove(t._id)}>
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={loading}
-                            onClick={() => handleDraft(t._id)}
-                          >
-                            Draft + RAG
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {draftResult && (
-            <div className="draft-box">
-              <strong>Reminder Draft (admin review before sending):</strong>
-              <p>{draftResult.draft}</p>
-              {(draftResult.citations || []).length > 0 && (
-                <div className="citations">
-                  <b>Grounded Policy Citations:</b>
-                  {draftResult.citations.map((c) => (
-                    <div key={c.id} className="cite-item">
-                      <code>[{c.id}]</code> {c.title} (score {c.score})
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
+        <TasksPanel
+          tasks={tasks}
+          draftResult={draftResult}
+          loading={loading}
+          onApprove={handleApprove}
+          onDraft={handleDraft}
+        />
       )}
 
       {tab === 'rag' && (
-        <section>
-          <form
-            className="rag-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleRagSearch();
-            }}
-          >
-            <input
-              value={ragQuery}
-              onChange={(e) => setRagQuery(e.target.value)}
-              placeholder="Ask banking KYC retention policy (e.g. Aadhaar vault, password rotation)..."
-            />
-            <button type="submit" disabled={loading}>Search Policy</button>
-          </form>
-
-          <div className="presets">
-            {PRESET_QUERIES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="secondary"
-                onClick={() => handleRagSearch(q)}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-
-          <div className="rag-results">
-            {ragMatches.map((m) => (
-              <article key={m.id} className="policy-card">
-                <div className="policy-head">
-                  <strong><code>[{m.id}]</code> {m.title}</strong>
-                  <span className="muted">
-                    Hybrid {m.score} (BM25 {m.bm25} • Cosine {m.cosine})
-                  </span>
-                </div>
-                <p>{m.content}</p>
-              </article>
-            ))}
-          </div>
-        </section>
+        <PolicyRagPanel
+          query={ragQuery}
+          setQuery={setRagQuery}
+          matches={ragMatches}
+          loading={loading}
+          onSearch={handleRagSearch}
+        />
       )}
 
       {tab === 'audit' && (
-        <section>
-          <div className="toolbar">
-            <button
-              type="button"
-              onClick={() => runAction(() => loadAdminData(auth.token))}
-              disabled={loading}
-            >
-              Re-Verify HMAC Chain
-            </button>
-            {auditVerify && (
-              <span className="muted">
-                Checked <b>{auditVerify.entries}</b> chained entries • <code>firstBadIndex: {auditVerify.firstBadIndex}</code>
-              </span>
-            )}
-          </div>
-
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Seq</th>
-                  <th>User</th>
-                  <th>Action</th>
-                  <th>Status</th>
-                  <th>HMAC Hash</th>
-                  <th>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditLogs.map((l) => (
-                  <tr key={l.seq}>
-                    <td>#{l.seq}</td>
-                    <td><code>{l.username}</code></td>
-                    <td><code>{l.action}</code></td>
-                    <td>{l.status}</td>
-                    <td><code>{String(l.hash || '').slice(0, 14)}…</code></td>
-                    <td>{new Date(l.at).toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <AuditPanel
+          token={auth.token}
+          auditVerify={auditVerify}
+          auditLogs={auditLogs}
+          loading={loading}
+          onRefresh={() => runAction(() => loadAdminData(auth.token))}
+        />
       )}
+
+      {tab === 'telemetry' && <TelemetryPanel metrics={metrics} />}
     </main>
   );
 }

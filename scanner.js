@@ -1,4 +1,6 @@
 // Use synthetic / dummy data only. Never scan or store real leaked PII.
+const { shannonEntropy } = require('./entropy');
+
 // Aadhaar checksum (Verhoeff algorithm)
 const d = [
   [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -56,6 +58,16 @@ const detectors = [
     // Require explicit connector after "pass" to avoid false positives like "boarding pass 4B" / "bus pass 2026"
     regex: /\b(?:(?:password|passwd|pwd)(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:(?:is|hai)\s+)?)|pass(?:\s*[:=]\s*|\s+-\s*|-\s+|\s+(?:is|hai)\s+))(?=\S*[\d@#$!])\S{4,}/gi,
   },
+  {
+    type: 'API_SECRET',
+    weight: 12,
+    // Detects prefixed keys (sk-..., ghp_..., AKIA...) or high-entropy secret assignments
+    regex: /\b(?:sk-[a-zA-Z0-9_-]{16,}|ghp_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|(?:api[_-]?key|secret[_-]?key|token)\s*[:=]\s*([A-Za-z0-9_./+=-]{16,}))\b/g,
+    valid: (value, _text, _index, match) => {
+      const candidate = match?.[1] || value;
+      return shannonEntropy(candidate) >= 3.2;
+    },
+  },
 ];
 
 function scan(mails) {
@@ -65,9 +77,10 @@ function scan(mails) {
   for (const text of mails) {
     if (typeof text !== 'string') continue;
     for (const { type, weight, regex, valid } of detectors) {
+      regex.lastIndex = 0;
       for (const match of text.matchAll(regex)) {
         const value = match[0];
-        if (!valid || valid(value, text, match.index)) {
+        if (!valid || valid(value, text, match.index, match)) {
           found.set(`${type}:${value.replace(/[\s.-]/g, '').toUpperCase()}`, { type, weight });
         }
       }

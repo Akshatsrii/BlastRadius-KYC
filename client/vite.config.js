@@ -17,6 +17,7 @@ export default defineConfig({
       '/rag': target,
       '/audit': target,
       '/health': target,
+      '/metrics': target,
     },
   },
 });

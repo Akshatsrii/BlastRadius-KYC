@@ -22,3 +22,7 @@ test('bina colon ke password pakadta hai par count ya bus pass nahi', () => {
   assert.deepStrictEqual(types('bus pass 2026 valid till May'), []);
   assert.deepStrictEqual(types('pass hai Office#99'), ['PASSWORD']);
 });
+test('high-entropy API secrets pakadta hai aur low-entropy placeholders skip karta hai', () => {
+  assert.deepStrictEqual(types('leaked key sk-ant-api03-x9K2mPqR8vL4nW7zQ1'), ['API_SECRET']);
+  assert.deepStrictEqual(types('api_key=xxxxxxxxxxxxxxxxxxxx'), []);
+});

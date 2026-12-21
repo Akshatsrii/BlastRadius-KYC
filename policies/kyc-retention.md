@@ -23,3 +23,6 @@ All authentication, scan, risk-read, and remediation-approval actions must be wr
 
 ## [POL-08] Zero Raw PII to External LLMs
 External language models used for drafting polite employee remediation reminders must receive only aggregated finding counts and policy citations (for example `{"PAN": 1}`), never raw Aadhaar numbers, PAN strings, passwords, or email body excerpts.
+
+## [POL-09] Leaked API Tokens and Cloud Secrets
+API tokens, cloud access keys (`AKIA...`), and high-entropy service credentials (`sk-...`, `ghp_...`) exposed in mailboxes grant automated programmatic access. Remediation requires immediate key revocation in the provider console, secret rotation via a vault, and email deletion before rescan verification.

@@ -111,25 +111,26 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | **Async Queue & Backpressure** | [queue.js](queue.js): Bounded `JobQueue` (`concurrency: 2`, `maxQueueSize: 50` → `429`) via `POST /scan/async` | In-process queue; durable jobs require BullMQ + Redis |
 | **Batch Writes & DB Indexes** | [models/Scan.js](models/Scan.js) & [models/Task.js](models/Task.js) compound indexes; `Task.bulkWrite` in `app.js` | Aggregation scales cleanly per employee |
 | **Concurrency-Safe Audit Chain** | [audit.js](audit.js): `seq` unique index + HMAC-SHA256 + up to 5 `E11000` race retries | Tail truncation needs an external log anchor |
-| **Single Responsibility (SRP)** | Core engines isolated (`scanner.js`, `graph.js`, `rag.js`, `cache.js`, `queue.js`, `audit.js`, `BlastGraph.jsx`) | [app.js](app.js) & [client/src/App.jsx](client/src/App.jsx) can be split into `routes/` & tab subcomponents |
-| **Open/Closed (OCP)** | [scanner.js](scanner.js) `detectors` table allows adding PII rules without changing `scan()` | Policy parser assumes `## [POL-XX]` headings |
-| **Dependency Inversion (DIP)** | `createApp(..., { draft, scanImage, rag })`, `draftReminder(..., client)`, `createMcpTools({ rag, auditKey, ensureDb })` | Mongoose models are still imported directly inside `app.js` |
+| **Single Responsibility (SRP)** | Modular Express `routes/` (`auth`, `scan`, `risk`, `tasks`, `rag`, `audit`), `services/scanService.js`, `middleware/`, and split React `components/` | Core engines remain framework-agnostic |
+| **Open/Closed (OCP)** | [scanner.js](scanner.js) `detectors` table allows adding PII/secret rules without changing `scan()` | Policy parser assumes `## [POL-XX]` headings |
+| **Dependency Inversion (DIP)** | `createApp(..., { draft, scanImage, rag })`, `createScanService({ Scan, Task, riskCache })`, `createMcpTools({ rag, auditKey, ensureDb })` | Mongoose models are passed from `app.js` composition root |
 
 ---
 
 ## Features
 
-- [x] **PII & Secret Scanner** ([scanner.js](scanner.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), PAN (`space`/`-`/case-insensitive + TitleCase guard), and credential detection with cross-mail deduplication; raw values are never returned or persisted.
+- [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), PAN (`space`/`-`/case-insensitive + TitleCase guard), password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication; raw values are never returned or persisted.
 - [x] **Blast Radius Graph Engine** ([graph.js](graph.js), [models/AccessEdge.js](models/AccessEdge.js)): Adjacency-list + **BFS shortest-path reachability** ($O(V + E)$) computing hop-decayed `blastScore`, max hops, and downstream customer records exposed (`GET /blast-radius/:employeeId`, `POST /graph/edges`).
-- [x] **Hybrid Policy RAG** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): Inverted-index **BM25 + TF-IDF Cosine Similarity** over 8 banking KYC retention policies (`POST /rag/query`).
+- [x] **Hybrid Policy RAG** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): Inverted-index **BM25 + TF-IDF Cosine Similarity** over 9 banking KYC & secret-rotation policies (`POST /rag/query`).
 - [x] **O(1) TTL LRU Cache & Write Invalidation** ([cache.js](cache.js)): Caches `GET /risk` (`X-Cache: HIT | MISS`) and invalidates on any scan.
 - [x] **Bounded Async Scan Queue** ([queue.js](queue.js)): Worker queue with backpressure (`POST /scan/async` → `202`, `GET /jobs/:id`).
 - [x] **OCR Image Scan Endpoint** ([ocr.js](ocr.js), `POST /scan/image`): `sharp` + `tesseract.js` scan; discards image and raw OCR text immediately.
-- [x] **Tamper-Evident Audit Hash Chain** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining (`GET /audit/verify`, `GET /audit/logs`).
+- [x] **Tamper-Evident Audit Hash Chain & CSV Export** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining (`GET /audit/verify`, `GET /audit/logs`, `GET /audit/export?format=csv`).
+- [x] **SRE Telemetry & Security Headers** ([metrics.js](metrics.js), [middleware/security.js](middleware/security.js)): Circular ring-buffer `p50`/`p95`/`p99` latency metrics (`GET /metrics`, `GET /metrics/prometheus`), `X-Request-Id` correlation, `nosniff`, `DENY`, and graceful `SIGINT`/`SIGTERM` shutdown.
 - [x] **Fix Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): `pending` → `approved` → `verified` (or reopened `pending`).
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 5 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, `verify_audit_chain`).
-- [x] **Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/BlastGraph.jsx](client/src/BlastGraph.jsx)): Separate **Admin** (KPIs, risk table, interactive SVG Blast Radius graph, approvals, RAG search, audit verifier) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`22` tests).
+- [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, risk table, interactive SVG Blast Radius graph, approvals, RAG search, audit export/verifier, SRE Telemetry tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`23` tests).
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
@@ -154,6 +155,9 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
 | `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
 | `GET /audit/logs` | `admin` | Paginated latest audit trail entries |
+| `GET /audit/export` | `admin` | Export chained audit logs (`?format=csv` or JSON) |
+| `GET /metrics` | `admin` | Ring-buffer latency (`p50`/`p95`/`p99`), route counts, cache & queue stats |
+| `GET /metrics/prometheus` | `admin` | Prometheus text exposition telemetry |
 
 ---
 
@@ -161,14 +165,16 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 ```text
 BlastRadius/
-├── app.js               # Express app factory, RBAC middleware, routes, audit hook
-├── app.test.js          # Auth, RBAC, cache, RAG, OCR, blast-radius, draft, leak tests
+├── app.js               # Composition root wiring middleware, services, routers, telemetry
+├── app.test.js          # Auth, RBAC, cache, RAG, OCR, blast-radius, metrics, export tests
 ├── audit.js             # Serialized HMAC hash-chain writer (seq + E11000 retry) & verifier
 ├── audit.test.js        # Hash-chain verification, tamper, gap, and race-retry tests
 ├── assist.js            # Anthropic reminder draft helper (counts + citations only)
+├── bench.js             # Scanner throughput and LRU cache lookup benchmark
 ├── cache.js             # O(1) TTL LRU cache with prefix invalidation
 ├── cache.test.js        # LRU eviction, TTL expiry, and invalidation tests
 ├── demo.js              # End-to-end flow script (scan -> approve -> clean/dirty rescan -> audit)
+├── entropy.js           # Shannon entropy calculator for high-randomness secret detection
 ├── evaluate.js          # Randomized synthetic precision/recall evaluator
 ├── evalset.js           # Precision/recall runner for labeled JSON test sets
 ├── evalset.json         # 18-case starter synthetic set (replace with 30+ unseen cases)
@@ -177,18 +183,22 @@ BlastRadius/
 ├── graph.test.js        # BFS shortest-path, hop-decay, cycle, and fallback topology tests
 ├── mcp-server.js        # Official stdio MCP server exposing 5 BlastRadius tools
 ├── mcp.test.js          # MCP tool handler & zero-PII tests
+├── metrics.js           # Bounded circular ring-buffer p50/p95/p99 latency & Prometheus exporter
 ├── ocr.js               # Sharp + Tesseract.js OCR prototype & buffer scanner
 ├── queue.js             # Bounded in-process async worker queue with backpressure
 ├── rag.js               # Hybrid BM25 + TF-IDF Cosine policy retriever
 ├── rag.test.js          # Policy RAG ranking tests
-├── scanner.js           # Verhoeff Aadhaar, PAN, and password detectors
+├── scanner.js           # Verhoeff Aadhaar, PAN, password, and API secret detectors
 ├── scanner.test.js      # Scanner unit tests
 ├── seed.js              # CLI user seeder (Argon2id hashes)
-├── server.js            # Production entrypoint (dotenv + MongoDB + Express)
+├── server.js            # Entrypoint with graceful SIGINT/SIGTERM shutdown
+├── middleware/          # auth.js (JWT + RBAC), security.js (headers, requestId, timing)
+├── routes/              # auth.js, scan.js, risk.js, tasks.js, rag.js, audit.js
+├── services/            # scanService.js (Task.bulkWrite, rescan state machine, cache invalidation)
 ├── policies/
-│   └── kyc-retention.md # 8 Indian banking KYC & credential hygiene policy clauses
+│   └── kyc-retention.md # 9 Indian banking KYC & secret hygiene policy clauses
 ├── models/              # Mongoose schemas: AccessEdge.js, Audit.js, Scan.js, Task.js, User.js
-├── client/              # Vite + React multi-role security console (App.jsx, BlastGraph.jsx, api.js)
+├── client/              # Modular Vite + React console (App.jsx, BlastGraph.jsx, components/*)
 ├── Dockerfile           # Node 22 container image
 ├── docker-compose.yml   # API + MongoDB 7 compose config
 └── .github/workflows/   # CI workflow (test.yml)
@@ -202,7 +212,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 22 tests across 7 suites
+npm test               # runs 23 tests across 7 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
@@ -228,8 +238,9 @@ node demo.js
 
 ---
 
-## Evaluation & OCR Metrics
+## Evaluation, Benchmark & OCR Metrics
 
+- `node bench.js` (measured locally across 5,000 synthetic emails and 10,000 cache lookups): **~174,674 emails/sec** (`28.62ms` total) for `scan()` and **0.53 µs/lookup** (`5.30ms` total) for `LruCache`.
 - `node evaluate.js` & `node evalset.js evalset.json` measure per-type precision and recall (`1.00 / 1.00` on the 18-case starter set after fixing dotted Aadhaar, spaced/dashed PAN, and `boarding pass 4B` / `bus pass 2026` false positives). Because these cases were written alongside the regex updates, an independent 30+ case set from another author is still needed.
 - `node ocr.js <image>` (`tesseract.js` + `sharp`) improved blurry/low-light `"PAN ABCDE1234F"` detection from `Confidence: 0` (`[]`) to `Confidence: 78` (`['PAN']`), while clean screenshots stayed at `91` (`['PAN']`) and `14°` tilted images remained `0` (`[]`) because EXIF `.rotate()` does not deskew arbitrary tilt angles.
 

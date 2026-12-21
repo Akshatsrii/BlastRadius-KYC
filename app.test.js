@@ -110,10 +110,13 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   assert.strictEqual((await call('/audit/verify', 'scanner')).status, 403);
   assert.strictEqual((await call('/blast-radius/emp-1', 'scanner')).status, 403);
 
-  // Cache MISS -> HIT -> invalidated by POST /scan
+  // Cache MISS -> HIT -> invalidated by POST /scan + Security headers
   const rMiss = await call('/risk', 'admin');
   assert.strictEqual(rMiss.status, 200);
   assert.strictEqual(rMiss.headers.get('x-cache'), 'MISS');
+  assert.strictEqual(rMiss.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(rMiss.headers.get('x-frame-options'), 'DENY');
+  assert.ok(rMiss.headers.get('x-request-id'));
   const rHit = await call('/risk', 'admin');
   assert.strictEqual(rHit.headers.get('x-cache'), 'HIT');
 
@@ -200,4 +203,31 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
 
   const approveMissing = await call('/tasks/507f1f77bcf86cd799439012/approve', 'admin', null, 'POST');
   assert.strictEqual(approveMissing.status, 404);
+
+  // Metrics, Prometheus, and CSV Audit Export
+  assert.strictEqual((await call('/metrics', 'scanner')).status, 403);
+  const metricsRes = await call('/metrics', 'admin');
+  assert.strictEqual(metricsRes.status, 200);
+  const metricsBody = await metricsRes.json();
+  assert.ok(metricsBody.requests.total >= 1);
+  assert.ok(typeof metricsBody.latencyMs.p95 === 'number');
+
+  const promRes = await call('/metrics/prometheus', 'admin');
+  assert.strictEqual(promRes.status, 200);
+  assert.ok((await promRes.text()).includes('blastradius_requests_total'));
+
+  t.mock.method(Audit, 'find', () => ({
+    sort: () => ({
+      select: () => ({
+        lean: async () => [
+          { seq: 1, username: 'admin1', action: 'GET /risk', status: 200, at: '2026-01-01T00:00:00Z', prev: '', hash: 'abc' },
+        ],
+      }),
+    }),
+  }));
+  const csvRes = await call('/audit/export?format=csv', 'admin');
+  assert.strictEqual(csvRes.status, 200);
+  const csvText = await csvRes.text();
+  assert.ok(csvText.startsWith('seq,username,action,status,at,prev,hash'));
+  assert.ok(csvText.includes('1,admin1,GET /risk,200'));
 });
