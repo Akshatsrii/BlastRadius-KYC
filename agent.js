@@ -1,0 +1,235 @@
+const Anthropic = require('@anthropic-ai/sdk');
+const { analyzeBlastRadius } = require('./graph');
+
+const AGENT_TOOLS = [
+  {
+    name: 'get_employee_exposure',
+    description: 'Fetch latest scan risk score and finding types/weights for an employee (never returns raw PII).',
+    input_schema: {
+      type: 'object',
+      properties: { employeeId: { type: 'string' } },
+      required: ['employeeId'],
+    },
+  },
+  {
+    name: 'analyze_blast_radius',
+    description: 'Run BFS shortest-path reachability from employeeId to compute blastScore and exposed records.',
+    input_schema: {
+      type: 'object',
+      properties: { employeeId: { type: 'string' } },
+      required: ['employeeId'],
+    },
+  },
+  {
+    name: 'list_pending_tasks',
+    description: 'List pending remediation tasks for an employee.',
+    input_schema: {
+      type: 'object',
+      properties: { employeeId: { type: 'string' } },
+      required: ['employeeId'],
+    },
+  },
+  {
+    name: 'lookup_policy',
+    description: 'Retrieve grounded internal KYC security policy clauses using hybrid BM25 + TF-IDF RAG.',
+    input_schema: {
+      type: 'object',
+      properties: { query: { type: 'string' }, topK: { type: 'number' } },
+      required: ['query'],
+    },
+  },
+];
+
+function pickHighestImpactEdge(graph) {
+  if (!graph?.edges || graph.edges.length === 0) return null;
+  const hopMap = new Map((graph.nodes || []).map((n) => [n.id, n.hop]));
+  let best = null;
+  let bestScore = -1;
+
+  for (const edge of graph.edges) {
+    const hop = hopMap.get(edge.to) || 1;
+    const impact = ((edge.recordsExposed || 0) + (edge.sensitivity || 5) * 20) / hop;
+    if (impact > bestScore) {
+      bestScore = impact;
+      best = {
+        from: edge.from,
+        to: edge.to,
+        relation: edge.relation,
+        recordsExposed: edge.recordsExposed || 0,
+        hop,
+        impactScore: Math.round(impact),
+      };
+    }
+  }
+  return best;
+}
+
+function createAgentToolRunner({ Scan, Task, AccessEdge, rag }) {
+  return async function executeTool(name, input) {
+    const employeeId = String(input?.employeeId || '').trim();
+
+    if (name === 'get_employee_exposure') {
+      const latest = await Scan.findOne({ employeeId }).sort({ createdAt: -1 }).lean();
+      return {
+        employeeId,
+        risk: latest ? latest.risk : 0,
+        findings: latest ? latest.findings : [],
+        scannedAt: latest ? latest.createdAt : null,
+      };
+    }
+
+    if (name === 'analyze_blast_radius') {
+      const edges = await AccessEdge.find().lean();
+      return analyzeBlastRadius(employeeId, edges);
+    }
+
+    if (name === 'list_pending_tasks') {
+      const pending = await Task.find({ employeeId, status: 'pending' }).sort({ createdAt: -1 }).lean();
+      return pending.map((t) => ({ id: String(t._id), type: t.type, action: t.action, status: t.status }));
+    }
+
+    if (name === 'lookup_policy') {
+      const matches = rag.retrieve(String(input?.query || 'KYC retention'), Math.min(Number(input?.topK) || 3, 5));
+      return matches.map((m) => ({ id: m.id, title: m.title, score: m.score, content: m.content }));
+    }
+
+    throw new Error(`Unknown agent tool: ${name}`);
+  };
+}
+
+/**
+ * Bounded multi-step Security Triage AI Agent.
+ * Uses Anthropic tool-calling when ANTHROPIC_API_KEY (or injected client) is available,
+ * and falls back cleanly to a deterministic multi-tool planner otherwise.
+ * Raw PII is never passed into any tool or LLM prompt.
+ */
+async function runTriageAgent(
+  { employeeId, goal = 'Assess breach blast radius and prioritize remediation' },
+  { Scan, Task, AccessEdge, rag, client = null, maxSteps = 5 }
+) {
+  const executeTool = createAgentToolRunner({ Scan, Task, AccessEdge, rag });
+  const steps = [];
+  const citations = new Map();
+
+  let activeClient = client;
+  if (!activeClient && process.env.ANTHROPIC_API_KEY) {
+    activeClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  }
+
+  // Always compute graph recommendation deterministically for structured output
+  const graph = await executeTool('analyze_blast_radius', { employeeId });
+  const recommendedEdgeCut = pickHighestImpactEdge(graph);
+
+  if (activeClient) {
+    const messages = [
+      {
+        role: 'user',
+        content: `Investigate employee "${employeeId}". Goal: ${goal}. Use the provided tools (never invent numbers or policy IDs) and produce a concise 3-4 sentence security triage plan.`,
+      },
+    ];
+
+    for (let turn = 0; turn < maxSteps; turn += 1) {
+      const response = await activeClient.messages.create({
+        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+        max_tokens: 600,
+        system:
+          'You are a banking DSPM security triage agent. Call tools to inspect exposure, blast radius, pending tasks, and policies. Cite [POL-XX] IDs accurately. Never request or output raw PII.',
+        tools: AGENT_TOOLS,
+        messages,
+      });
+
+      const toolUses = (response.content || []).filter((b) => b.type === 'tool_use');
+      if (toolUses.length === 0 || response.stop_reason === 'end_turn') {
+        const summary = (response.content || [])
+          .filter((b) => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n')
+          .trim();
+
+        return {
+          mode: 'anthropic-tool-loop',
+          employeeId,
+          goal,
+          summary: summary || 'Triage completed.',
+          steps,
+          citations: [...citations.values()],
+          recommendedEdgeCut,
+        };
+      }
+
+      messages.push({ role: 'assistant', content: response.content });
+      const toolResults = [];
+      for (const use of toolUses) {
+        const output = await executeTool(use.name, use.input || { employeeId });
+        if (use.name === 'lookup_policy' && Array.isArray(output)) {
+          for (const c of output) citations.set(c.id, { id: c.id, title: c.title, score: c.score });
+        }
+        steps.push({ step: steps.length + 1, tool: use.name, input: use.input, summary: summarizeToolOutput(use.name, output) });
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: use.id,
+          content: JSON.stringify(output),
+        });
+      }
+      messages.push({ role: 'user', content: toolResults });
+    }
+  }
+
+  // Deterministic multi-step planner fallback (runs when no Anthropic key is configured)
+  const exposure = await executeTool('get_employee_exposure', { employeeId });
+  steps.push({ step: 1, tool: 'get_employee_exposure', input: { employeeId }, summary: summarizeToolOutput('get_employee_exposure', exposure) });
+
+  steps.push({ step: 2, tool: 'analyze_blast_radius', input: { employeeId }, summary: summarizeToolOutput('analyze_blast_radius', graph) });
+
+  const pending = await executeTool('list_pending_tasks', { employeeId });
+  steps.push({ step: 3, tool: 'list_pending_tasks', input: { employeeId }, summary: summarizeToolOutput('list_pending_tasks', pending) });
+
+  const findingTerms = exposure.findings.map((f) => f.type).join(' ');
+  const policyQuery = `${findingTerms || 'least privilege'} remediation blast radius verification`;
+  const policies = await executeTool('lookup_policy', { query: policyQuery, topK: 3 });
+  for (const c of policies) citations.set(c.id, { id: c.id, title: c.title, score: c.score });
+  steps.push({ step: 4, tool: 'lookup_policy', input: { query: policyQuery, topK: 3 }, summary: summarizeToolOutput('lookup_policy', policies) });
+
+  const summary = buildDeterministicSummary({ employeeId, exposure, graph, pending, policies, recommendedEdgeCut });
+
+  return {
+    mode: 'deterministic-planner',
+    employeeId,
+    goal,
+    summary,
+    steps,
+    citations: [...citations.values()],
+    recommendedEdgeCut,
+  };
+}
+
+function summarizeToolOutput(toolName, out) {
+  if (toolName === 'get_employee_exposure') {
+    const types = (out.findings || []).map((f) => f.type).join(', ') || 'none';
+    return `Risk ${out.risk} (findings: ${types})`;
+  }
+  if (toolName === 'analyze_blast_radius') {
+    return `${out.reachableCount} reachable assets across ${out.maxHop} hops (${out.totalRecordsExposed} records, blastScore ${out.blastScore})`;
+  }
+  if (toolName === 'list_pending_tasks') {
+    return `${out.length} pending remediation task(s)`;
+  }
+  if (toolName === 'lookup_policy') {
+    return `Matched ${(out || []).map((m) => m.id).join(', ') || 'none'}`;
+  }
+  return 'completed';
+}
+
+function buildDeterministicSummary({ employeeId, exposure, graph, pending, policies, recommendedEdgeCut }) {
+  const citeIds = policies.map((p) => `[${p.id}]`).join(', ');
+  const cutText = recommendedEdgeCut
+    ? `Cut highest-impact access edge ${recommendedEdgeCut.from} -> ${recommendedEdgeCut.to} (${recommendedEdgeCut.recordsExposed} records) first.`
+    : 'Review standing downstream access edges.';
+  return (
+    `Employee ${employeeId} has scan risk ${exposure.risk} with ${pending.length} pending task(s) ` +
+    `and ${graph.totalRecordsExposed} downstream reachable records (blastScore ${graph.blastScore}). ` +
+    `${cutText} Grounded in ${citeIds || 'internal KYC policies'}; re-scan after remediation to verify.`
+  );
+}
+
+module.exports = { runTriageAgent, pickHighestImpactEdge, AGENT_TOOLS };

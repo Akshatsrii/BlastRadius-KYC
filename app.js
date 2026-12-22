@@ -15,6 +15,7 @@ const { createRiskRouter } = require('./routes/risk');
 const { createTasksRouter } = require('./routes/tasks');
 const { createRagRouter } = require('./routes/rag');
 const { createAuditRouter } = require('./routes/audit');
+const { createAgentRouter } = require('./routes/agent');
 const Scan = require('./models/Scan');
 const User = require('./models/User');
 const Audit = require('./models/Audit');
@@ -29,6 +30,7 @@ module.exports = function createApp(
     draft = draftReminder,
     scanImage = scanImageBuffer,
     rag = new PolicyRag(),
+    agentRunner,
   } = {}
 ) {
   if (!secret || secret.length < 32) {
@@ -93,6 +95,7 @@ module.exports = function createApp(
   app.use(createTasksRouter({ allow, Task, rag, draft }));
   app.use(createRagRouter({ allow, rag }));
   app.use(createAuditRouter({ allow, Audit, auditKey, verify }));
+  app.use(createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner }));
 
   return app;
 };

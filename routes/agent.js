@@ -1,0 +1,30 @@
+const express = require('express');
+const { runTriageAgent } = require('../agent');
+
+function createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner = runTriageAgent }) {
+  const router = express.Router();
+
+  router.post('/agent/triage', allow('admin'), async (req, res) => {
+    try {
+      const { employeeId, goal } = req.body || {};
+      if (typeof employeeId !== 'string' || !employeeId.trim()) {
+        return res.status(400).json({ error: 'employeeId chahiye' });
+      }
+      const report = await agentRunner(
+        {
+          employeeId: employeeId.trim(),
+          goal: typeof goal === 'string' && goal.trim() ? goal.trim() : undefined,
+        },
+        { Scan, Task, AccessEdge, rag }
+      );
+      return res.json(report);
+    } catch (err) {
+      console.error('Agent triage error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createAgentRouter };
