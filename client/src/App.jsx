@@ -6,6 +6,7 @@ import TasksPanel from './components/TasksPanel';
 import PolicyRagPanel from './components/PolicyRagPanel';
 import AuditPanel from './components/AuditPanel';
 import TelemetryPanel from './components/TelemetryPanel';
+import AgentPanel from './components/AgentPanel';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
@@ -18,6 +19,7 @@ export default function App() {
   const [metrics, setMetrics] = useState(null);
   const [cacheStatus, setCacheStatus] = useState('');
   const [selectedGraph, setSelectedGraph] = useState(null);
+  const [selectedHistory, setSelectedHistory] = useState(null);
   const [search, setSearch] = useState('');
 
   const [draftResult, setDraftResult] = useState(null);
@@ -81,6 +83,7 @@ export default function App() {
     setAuditLogs([]);
     setMetrics(null);
     setSelectedGraph(null);
+    setSelectedHistory(null);
     setDraftResult(null);
     setRagMatches([]);
     setError('');
@@ -90,6 +93,12 @@ export default function App() {
     runAction(async () => {
       const { data } = await apiRequest(`/blast-radius/${encodeURIComponent(employeeId)}`, auth.token);
       setSelectedGraph(data);
+    });
+
+  const handleInspectHistory = (employeeId) =>
+    runAction(async () => {
+      const { data } = await apiRequest(`/risk/${encodeURIComponent(employeeId)}/history`, auth.token);
+      setSelectedHistory(data);
     });
 
   const handleAddEdge = (e) => {
@@ -282,6 +291,13 @@ export default function App() {
         >
           SRE Telemetry
         </button>
+        <button
+          type="button"
+          className={tab === 'agent' ? 'tab active' : 'tab'}
+          onClick={() => setTab('agent')}
+        >
+          AI Triage Agent
+        </button>
       </nav>
 
       {error && <p className="error" role="alert">{error}</p>}
@@ -323,19 +339,57 @@ export default function App() {
                       <td>{r.findings.map((f) => f.type).join(', ') || 'Clean'}</td>
                       <td>{new Date(r.scannedAt).toLocaleString()}</td>
                       <td>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={loading}
-                          onClick={() => handleInspectGraph(r._id)}
-                        >
-                          Inspect Path
-                        </button>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={loading}
+                            onClick={() => handleInspectGraph(r._id)}
+                          >
+                            Inspect Path
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={loading}
+                            onClick={() => handleInspectHistory(r._id)}
+                          >
+                            History
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {selectedHistory && (
+            <div className="blast-card">
+              <div className="blast-summary">
+                <div>
+                  <h3>Risk Timeline: <code>{selectedHistory.employeeId}</code></h3>
+                  <p className="subtitle">Chronological scan trend and spike detection</p>
+                </div>
+                <div className="blast-kpis">
+                  <span className="pill">Latest: <b>{selectedHistory.latestRisk}</b></span>
+                  <span className={`pill ${selectedHistory.delta > 0 ? 'danger' : ''}`}>
+                    Delta: <b>{selectedHistory.delta >= 0 ? `+${selectedHistory.delta}` : selectedHistory.delta}</b>
+                  </span>
+                  {selectedHistory.spike && <span className="pill danger"><b>SPIKE ALERT</b></span>}
+                </div>
+              </div>
+              <ul className="paths-list">
+                {selectedHistory.history.map((h, i) => (
+                  <li key={`${h.createdAt}-${i}`}>
+                    <span>
+                      Risk <b>{h.risk}</b> — {(h.findings || []).map((f) => f.type).join(', ') || 'Clean'}
+                    </span>
+                    <span className="muted">{new Date(h.createdAt).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -395,6 +449,8 @@ export default function App() {
       )}
 
       {tab === 'telemetry' && <TelemetryPanel metrics={metrics} />}
+
+      {tab === 'agent' && <AgentPanel token={auth.token} employees={rows} />}
     </main>
   );
 }

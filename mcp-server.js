@@ -7,8 +7,10 @@ const { scan } = require('./scanner');
 const { PolicyRag } = require('./rag');
 const { analyzeBlastRadius } = require('./graph');
 const { verify } = require('./audit');
+const { runTriageAgent } = require('./agent');
 const Scan = require('./models/Scan');
 const Audit = require('./models/Audit');
+const Task = require('./models/Task');
 const AccessEdge = require('./models/AccessEdge');
 
 function jsonResult(payload) {
@@ -75,6 +77,15 @@ function createMcpTools({
       const entries = await Audit.find().sort({ seq: 1 }).lean();
       return jsonResult({ entries: entries.length, firstBadIndex: verify(entries, auditKey) });
     },
+
+    run_triage_agent: async ({ employeeId, goal }) => {
+      await ensureDb();
+      const report = await runTriageAgent(
+        { employeeId, goal },
+        { Scan, Task, AccessEdge, rag }
+      );
+      return jsonResult(report);
+    },
   };
 }
 
@@ -136,6 +147,19 @@ function buildMcpServer(options = {}) {
       inputSchema: {},
     },
     tools.verify_audit_chain
+  );
+
+  server.registerTool(
+    'run_triage_agent',
+    {
+      title: 'Run Autonomous Security Triage Agent',
+      description: 'Run bounded multi-step AI triage over exposure, BFS blast radius, pending tasks, and Policy RAG.',
+      inputSchema: {
+        employeeId: z.string().min(1),
+        goal: z.string().optional(),
+      },
+    },
+    tools.run_triage_agent
   );
 
   return server;

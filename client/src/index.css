@@ -377,6 +377,32 @@ tr:last-child td {
   gap: 4px;
 }
 
+.agent-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.agent-form input {
+  width: auto;
+  flex: 1 1 180px;
+}
+
+.agent-report {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  display: grid;
+  gap: 12px;
+}
+
+.agent-steps {
+  display: grid;
+  gap: 8px;
+}
+
 .rag-form {
   display: flex;
   gap: 8px;

@@ -18,6 +18,7 @@ export default defineConfig({
       '/audit': target,
       '/health': target,
       '/metrics': target,
+      '/agent': target,
     },
   },
 });

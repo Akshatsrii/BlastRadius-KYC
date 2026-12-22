@@ -35,4 +35,5 @@ test('MCP query_security_policy and get_blast_radius return grounded JSON', asyn
 
   const server = buildMcpServer({ auditKey: 'a'.repeat(32) });
   assert.ok(server);
+  assert.strictEqual(typeof tools.run_triage_agent, 'function');
 });
