@@ -230,4 +230,26 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   const csvText = await csvRes.text();
   assert.ok(csvText.startsWith('seq,username,action,status,at,prev,hash'));
   assert.ok(csvText.includes('1,admin1,GET /risk,200'));
+
+  // Employee risk history & spike detection
+  assert.strictEqual((await call('/risk/emp-1/history', 'scanner')).status, 403);
+  t.mock.method(Scan, 'find', () => ({
+    sort: () => ({
+      limit: () => ({
+        select: () => ({
+          lean: async () => [
+            { risk: 0, findings: [], createdAt: '2026-12-20T00:00:00Z' },
+            { risk: 22, findings: [{ type: 'PAN', weight: 7 }, { type: 'PASSWORD', weight: 15 }], createdAt: '2026-12-21T00:00:00Z' },
+          ],
+        }),
+      }),
+    }),
+  }));
+  const histRes = await call('/risk/emp-1/history', 'admin');
+  assert.strictEqual(histRes.status, 200);
+  const hist = await histRes.json();
+  assert.strictEqual(hist.latestRisk, 22);
+  assert.strictEqual(hist.delta, 22);
+  assert.strictEqual(hist.spike, true);
+  assert.strictEqual(hist.history.length, 2);
 });

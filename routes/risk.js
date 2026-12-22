@@ -34,6 +34,34 @@ function createRiskRouter({ allow, Scan, AccessEdge, riskCache }) {
     }
   });
 
+  router.get('/risk/:employeeId/history', allow('admin'), async (req, res) => {
+    try {
+      const employeeId = req.params.employeeId.trim();
+      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+
+      const history = await Scan.find({ employeeId })
+        .sort({ createdAt: 1 })
+        .limit(30)
+        .select('risk findings createdAt -_id')
+        .lean();
+
+      const latestRisk = history.length > 0 ? history[history.length - 1].risk : 0;
+      const prevRisk = history.length > 1 ? history[history.length - 2].risk : latestRisk;
+      const delta = latestRisk - prevRisk;
+
+      return res.json({
+        employeeId,
+        latestRisk,
+        delta,
+        spike: delta >= 10,
+        history,
+      });
+    } catch (err) {
+      console.error('Risk history error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
   router.get('/blast-radius/:employeeId', allow('admin'), async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();

@@ -24,5 +24,13 @@ test('bina colon ke password pakadta hai par count ya bus pass nahi', () => {
 });
 test('high-entropy API secrets pakadta hai aur low-entropy placeholders skip karta hai', () => {
   assert.deepStrictEqual(types('leaked key sk-ant-api03-x9K2mPqR8vL4nW7zQ1'), ['API_SECRET']);
+  assert.deepStrictEqual(types('api_key=x9K2mPqR8vL4nW7zQ1'), ['API_SECRET']);
   assert.deepStrictEqual(types('api_key=xxxxxxxxxxxxxxxxxxxx'), []);
+});
+test('Luhn-validated payment card, IFSC, aur Indian phone pakadta hai', () => {
+  assert.deepStrictEqual(types('Card 4532-0151-1283-0366'), ['CARD']);
+  assert.deepStrictEqual(types('Invalid card 4532-0151-1283-0367'), []);
+  assert.deepStrictEqual(types('IFSC SBIN0001234'), ['IFSC']);
+  assert.deepStrictEqual(types('Call +91 9876543210'), ['PHONE']);
+  assert.deepStrictEqual(types('Order 9876543210'), []);
 });

@@ -28,7 +28,24 @@ const p = [
 const validAadhaar = (n) =>
   [...n].reverse().reduce((c, x, i) => d[c][p[i % 8][+x]], 0) === 0;
 
-const NON_AADHAAR_PREFIX = /\b(?:order|invoice|inv|txn|transaction|ref|reference|tracking|awb|ticket|id)(?:\s+(?:no\.?|number|id))?\s*(?:#|:|=|-)?\s*$/i;
+// Payment card checksum (Luhn algorithm)
+function validLuhn(digits) {
+  if (digits.length < 13 || digits.length > 19 || /^(\d)\1+$/.test(digits)) return false;
+  let sum = 0;
+  let dbl = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number(digits[i]);
+    if (dbl) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    dbl = !dbl;
+  }
+  return sum % 10 === 0;
+}
+
+const NON_ID_PREFIX = /\b(?:order|invoice|inv|txn|transaction|ref|reference|tracking|awb|ticket|id)(?:\s+(?:no\.?|number|id))?\s*(?:#|:|=|-)?\s*$/i;
 const AADHAAR_CONTEXT = /\b(?:aadhaar|aadhar|uidai|uid)\b/i;
 
 const detectors = [
@@ -38,7 +55,7 @@ const detectors = [
     regex: /\b[2-9]\d{3}[\s.-]?\d{4}[\s.-]?\d{4}\b/g,
     valid: (value, text, index) => {
       const before = text.slice(Math.max(0, index - 32), index);
-      if (NON_AADHAAR_PREFIX.test(before) && !AADHAAR_CONTEXT.test(before)) {
+      if (NON_ID_PREFIX.test(before) && !AADHAAR_CONTEXT.test(before)) {
         return false;
       }
       return validAadhaar(value.replace(/[\s.-]/g, ''));
@@ -51,6 +68,30 @@ const detectors = [
     // Reject TitleCase prose like "March 2026 A" or "Order-2026-A" when separators are present
     valid: (value) =>
       !/[\s-]/.test(value) || /^[A-Z\d\s-]+$/.test(value) || /^[a-z\d\s-]+$/.test(value),
+  },
+  {
+    type: 'CARD',
+    weight: 12,
+    regex: /\b(?:\d{4}[\s-]?){3}\d{1,7}\b/g,
+    valid: (value, text, index) => {
+      const before = text.slice(Math.max(0, index - 32), index);
+      if (NON_ID_PREFIX.test(before)) return false;
+      return validLuhn(value.replace(/[\s-]/g, ''));
+    },
+  },
+  {
+    type: 'PHONE',
+    weight: 5,
+    regex: /(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g,
+    valid: (_value, text, index) => {
+      const before = text.slice(Math.max(0, index - 32), index);
+      return !NON_ID_PREFIX.test(before);
+    },
+  },
+  {
+    type: 'IFSC',
+    weight: 4,
+    regex: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g,
   },
   {
     type: 'PASSWORD',
@@ -81,7 +122,11 @@ function scan(mails) {
       for (const match of text.matchAll(regex)) {
         const value = match[0];
         if (!valid || valid(value, text, match.index, match)) {
-          found.set(`${type}:${value.replace(/[\s.-]/g, '').toUpperCase()}`, { type, weight });
+          const normalized =
+            type === 'PHONE'
+              ? value.replace(/\D/g, '').slice(-10)
+              : value.replace(/[\s.-]/g, '').toUpperCase();
+          found.set(`${type}:${normalized}`, { type, weight });
         }
       }
     }
@@ -89,4 +134,4 @@ function scan(mails) {
   return [...found.values()];
 }
 
-module.exports = { scan };
+module.exports = { scan, validLuhn };

@@ -26,3 +26,6 @@ External language models used for drafting polite employee remediation reminders
 
 ## [POL-09] Leaked API Tokens and Cloud Secrets
 API tokens, cloud access keys (`AKIA...`), and high-entropy service credentials (`sk-...`, `ghp_...`) exposed in mailboxes grant automated programmatic access. Remediation requires immediate key revocation in the provider console, secret rotation via a vault, and email deletion before rescan verification.
+
+## [POL-10] Payment Cards (PCI-DSS) and Banking Contact Hygiene
+Unmasked payment card numbers (13–19 digit Luhn-validated PANs), customer mobile numbers, and bank IFSC routing details must never sit in plaintext mailbox threads. Card numbers require immediate deletion and payment-gateway tokenization, while customer contact/IFSC details must reside strictly inside the core CRM rather than email attachments.
