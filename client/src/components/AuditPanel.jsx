@@ -1,4 +1,4 @@
-export default function AuditPanel({ token, auditVerify, auditLogs, loading, onRefresh }) {
+export default function AuditPanel({ token, auditVerify, auditLogs, auditAlerts, loading, onRefresh }) {
   async function handleExportCsv() {
     const res = await fetch('/audit/export?format=csv', {
       headers: { Authorization: `Bearer ${token}` },
@@ -29,6 +29,22 @@ export default function AuditPanel({ token, auditVerify, auditLogs, loading, onR
           </span>
         )}
       </div>
+
+      {(auditAlerts?.alerts || []).length > 0 && (
+        <div className="result-box" role="status">
+          <b>Security Alerts ({auditAlerts.alerts.length}):</b>
+          <ul className="paths-list">
+            {auditAlerts.alerts.map((al) => (
+              <li key={al.code}>
+                <span>
+                  <span className="pill danger">{al.severity}</span> <code>{al.code}</code>
+                </span>
+                <span className="muted">{al.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="table-wrap">
         <table>

@@ -15,6 +15,7 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [auditVerify, setAuditVerify] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [auditAlerts, setAuditAlerts] = useState(null);
   const [health, setHealth] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [cacheStatus, setCacheStatus] = useState('');
@@ -33,11 +34,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   async function loadAdminData(token) {
-    const [riskRes, taskRes, verifyRes, logsRes, healthRes, metricsRes] = await Promise.all([
+    const [riskRes, taskRes, verifyRes, logsRes, alertsRes, healthRes, metricsRes] = await Promise.all([
       apiRequest('/risk', token),
       apiRequest('/tasks', token),
       apiRequest('/audit/verify', token),
       apiRequest('/audit/logs?limit=20', token),
+      apiRequest('/audit/alerts', token),
       apiRequest('/health'),
       apiRequest('/metrics', token),
     ]);
@@ -46,6 +48,7 @@ export default function App() {
     setTasks(taskRes.data);
     setAuditVerify(verifyRes.data);
     setAuditLogs(logsRes.data);
+    setAuditAlerts(alertsRes.data);
     setHealth(healthRes.data);
     setMetrics(metricsRes.data);
   }
@@ -75,12 +78,20 @@ export default function App() {
     });
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    if (auth?.token) {
+      try {
+        await apiRequest('/logout', auth.token, { method: 'POST' });
+      } catch {
+        // clear local session even if token already expired
+      }
+    }
     setAuth(null);
     setRows([]);
     setTasks([]);
     setAuditVerify(null);
     setAuditLogs([]);
+    setAuditAlerts(null);
     setMetrics(null);
     setSelectedGraph(null);
     setSelectedHistory(null);
@@ -443,6 +454,7 @@ export default function App() {
           token={auth.token}
           auditVerify={auditVerify}
           auditLogs={auditLogs}
+          auditAlerts={auditAlerts}
           loading={loading}
           onRefresh={() => runAction(() => loadAdminData(auth.token))}
         />

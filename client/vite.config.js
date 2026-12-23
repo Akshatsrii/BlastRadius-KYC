@@ -8,6 +8,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/login': target,
+      '/logout': target,
       '/scan': target,
       '/jobs': target,
       '/risk': target,

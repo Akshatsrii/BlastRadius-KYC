@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** full-stack prototype verified locally (`29+` backend tests across `9` suites, `oxlint` `0` errors, Vite build, live MongoDB E2E flow, and live MCP stdio handshake).
+**Status:** full-stack prototype verified locally (`31` backend tests across `10` suites, `oxlint` `0` errors, Vite build, live MongoDB E2E flow, and live MCP stdio handshake).
 
 ---
 
@@ -121,6 +121,20 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 ---
 
+## Security Controls & Threat Model
+
+| Threat / Weakness | Implemented Defense | File |
+| :--- | :--- | :--- |
+| **Raw PII Leakage (DB / Logs / LLM)** | `Scan` persists `{ type, weight }` only; `Audit` skips request bodies; `ocr.js` discards raw text; `piiGuard` blocks raw PII egress | [security/piiGuard.js](security/piiGuard.js), [scanner.js](scanner.js) |
+| **Compromised / Logged-out JWT Reuse** | `jti` claim + `POST /logout` server-side TTL revocation cache (`HS256` pinned) | [middleware/auth.js](middleware/auth.js), [routes/auth.js](routes/auth.js) |
+| **Prompt Injection & LLM/OCR Abuse** | Control-pattern filtering on agent `goal`, PNG/JPEG/WEBP magic-byte validation, and per-route rate limits | [routes/scan.js](routes/scan.js), [middleware/security.js](middleware/security.js) |
+| **ReDoS / Oversized Mail DoS** | Hard caps (`MAX_MAILS = 500`, `MAX_MAIL_CHARS = 50,000`, `100k` scanner slice) | [routes/scan.js](routes/scan.js), [scanner.js](scanner.js) |
+| **CSV Formula Injection (CWE-1236)** | Leading `[=+\-@\t\r]` prefixed with `'` on `/audit/export?format=csv` | [routes/audit.js](routes/audit.js) |
+| **Brute-Force / RBAC Probes** | Login rate limit + `/audit/alerts` SIEM anomaly detection (`401`/`403` spikes + HMAC break) | [routes/audit.js](routes/audit.js) |
+| **Clickjacking / MIME Sniffing** | `CSP: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Cache-Control: no-store` | [middleware/security.js](middleware/security.js) |
+
+---
+
 ## Features
 
 - [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), Luhn-checksum Payment Cards (`CARD`), PAN (`space`/`-`/case-insensitive + TitleCase guard), Indian `PHONE` & `IFSC`, password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication; raw values are never returned or persisted.
@@ -135,7 +149,7 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **Fix Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): `pending` → `approved` → `verified` (or reopened `pending`).
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 6 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
 - [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, risk table + spike history, interactive SVG Blast Radius graph, approvals, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`29` tests across `9` suites).
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`31` tests across `10` suites).
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
@@ -146,7 +160,8 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET /health` | Public | Cache, queue, and policy-chunk telemetry |
-| `POST /login` | Public (rate-limited) | Argon2id check → 1h JWT + `{ username, role }` |
+| `POST /login` | Public (rate-limited) | Argon2id check → 1h JWT (`jti`) + `{ username, role }` |
+| `POST /logout` | `admin`, `scanner` | Revoke current JWT `jti` immediately |
 | `POST /scan` | `scanner` | Sync scan, `Task.bulkWrite`, rescan verification, cache invalidation |
 | `POST /scan/async` | `scanner` | Enqueue scan on bounded `JobQueue` (`202 Accepted`) |
 | `POST /scan/image` | `scanner` | Sharp + Tesseract OCR scan on base64 image (raw text discarded) |
@@ -161,6 +176,7 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | `POST /tasks/:id/draft` | `admin` | Draft reminder with Claude + Policy RAG citations |
 | `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
 | `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
+| `GET /audit/alerts` | `admin` | Detect `401`/`403` spikes, `5xx` errors, and chain tampering |
 | `GET /audit/logs` | `admin` | Paginated latest audit trail entries |
 | `GET /audit/export` | `admin` | Export chained audit logs (`?format=csv` or JSON) |
 | `GET /metrics` | `admin` | Ring-buffer latency (`p50`/`p95`/`p99`), route counts, cache & queue stats |
@@ -200,10 +216,12 @@ BlastRadius/
 ├── rag.test.js          # Policy RAG ranking tests
 ├── scanner.js           # Verhoeff Aadhaar, Luhn Card, PAN, Phone, IFSC, Password & Secret detectors
 ├── scanner.test.js      # Scanner unit tests
+├── security.test.js     # AppSec regression tests (revocation, DLP, DoS, CWE-1236, alerts)
 ├── seed.js              # CLI user seeder (Argon2id hashes)
 ├── server.js            # Entrypoint with graceful SIGINT/SIGTERM shutdown
-├── middleware/          # auth.js (JWT + RBAC), security.js (headers, requestId, timing)
+├── middleware/          # auth.js (JWT + RBAC + revocation), security.js (CSP, timing, limiters)
 ├── routes/              # auth.js, scan.js, risk.js, tasks.js, rag.js, audit.js, agent.js
+├── security/            # piiGuard.js (outbound PII DLP firewall & prompt-injection filter)
 ├── services/            # scanService.js (Task.bulkWrite, rescan state machine, cache invalidation)
 ├── policies/
 │   └── kyc-retention.md # 10 Indian banking KYC, PCI-DSS & secret hygiene policy clauses
@@ -222,7 +240,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 29 tests across 9 suites
+npm test               # runs 31 tests across 10 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start
