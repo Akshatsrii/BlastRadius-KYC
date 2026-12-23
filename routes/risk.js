@@ -1,6 +1,10 @@
 const express = require('express');
 const { analyzeBlastRadius } = require('../graph');
 
+const NODE_ID_RE = /^[a-zA-Z0-9._:-]{1,80}$/;
+const ALLOWED_TYPES = new Set(['employee', 'mailbox', 'shared_drive', 'kyc_vault', 'crm_export']);
+const ALLOWED_RELATIONS = new Set(['owns_mailbox', 'reads_drive', 'exports_report', 'accesses_vault']);
+
 function createRiskRouter({ allow, Scan, AccessEdge, riskCache }) {
   const router = express.Router();
 
@@ -87,16 +91,28 @@ function createRiskRouter({ allow, Scan, AccessEdge, riskCache }) {
   router.post('/graph/edges', allow('admin'), async (req, res) => {
     try {
       const { from, to, toType, relation, sensitivity, recordsExposed } = req.body || {};
-      if (typeof from !== 'string' || !from.trim() || typeof to !== 'string' || !to.trim()) {
-        return res.status(400).json({ error: 'from aur to chahiye' });
+      if (
+        typeof from !== 'string' ||
+        typeof to !== 'string' ||
+        !NODE_ID_RE.test(from.trim()) ||
+        !NODE_ID_RE.test(to.trim()) ||
+        from.trim() === to.trim()
+      ) {
+        return res.status(400).json({ error: 'Valid non-self-loop from aur to node IDs chahiye' });
       }
+
+      const cleanType = ALLOWED_TYPES.has(toType) ? toType : 'shared_drive';
+      const cleanRelation = ALLOWED_RELATIONS.has(relation) ? relation : 'reads_drive';
+      const cleanSensitivity = Math.min(Math.max(Math.round(Number(sensitivity) || 5), 1), 10);
+      const cleanRecords = Math.min(Math.max(Math.round(Number(recordsExposed) || 0), 0), 10_000_000);
+
       const edge = await AccessEdge.findOneAndUpdate(
         { from: from.trim(), to: to.trim() },
         {
-          toType: toType || 'shared_drive',
-          relation: relation || 'reads_drive',
-          sensitivity: Number(sensitivity) || 5,
-          recordsExposed: Number(recordsExposed) || 0,
+          toType: cleanType,
+          relation: cleanRelation,
+          sensitivity: cleanSensitivity,
+          recordsExposed: cleanRecords,
         },
         { upsert: true, returnDocument: 'after' }
       );

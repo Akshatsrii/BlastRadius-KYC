@@ -3,6 +3,17 @@ const express = require('express');
 const MAX_MAILS = 500;
 const MAX_MAIL_CHARS = 50_000;
 
+function isSupportedImageMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return false;
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp =
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  return isPng || isJpeg || isWebp;
+}
+
 function validateScanBody(body) {
   const { employeeId, mails } = body || {};
   if (
@@ -81,6 +92,9 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
       const buffer = Buffer.from(stripped, 'base64');
       if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024) {
         return res.status(400).json({ error: 'image size 1B se 2MB ke beech honi chahiye' });
+      }
+      if (!isSupportedImageMagic(buffer)) {
+        return res.status(400).json({ error: 'Sirf valid PNG, JPEG, ya WEBP image allowed hai' });
       }
 
       const { confidence, findings } = await scanImage(buffer);

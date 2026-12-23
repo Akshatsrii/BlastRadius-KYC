@@ -148,10 +148,17 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   assert.strictEqual(jobRes.status, 200);
   assert.strictEqual((await jobRes.json()).status, 'completed');
 
-  // OCR image scan route
+  // OCR image scan route (magic-byte validation + valid PNG)
+  const badImgRes = await call('/scan/image', 'scanner', {
+    employeeId: 'emp-1',
+    imageBase64: Buffer.from('not-an-image-payload').toString('base64'),
+  });
+  assert.strictEqual(badImgRes.status, 400);
+
+  const validPngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const imgRes = await call('/scan/image', 'scanner', {
     employeeId: 'emp-1',
-    imageBase64: Buffer.from('fake-png-bytes').toString('base64'),
+    imageBase64: Buffer.concat([validPngHeader, Buffer.from('fake-png-body')]).toString('base64'),
   });
   assert.strictEqual(imgRes.status, 200);
   const imgData = await imgRes.json();

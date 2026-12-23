@@ -1,7 +1,11 @@
 const express = require('express');
 
 function csvEscape(val) {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  // Neutralize spreadsheet formula injection (CWE-1236)
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   return /[,"\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
