@@ -1,7 +1,8 @@
 const crypto = require('crypto');
 
 /**
- * Attaches correlation ID, strict API security headers, and records route timing metrics.
+ * Attaches correlation ID, strict API security headers (CSP, nosniff, DENY),
+ * and records route timing metrics.
  */
 function securityAndTelemetry(metrics) {
   return (req, res, next) => {
@@ -14,6 +15,8 @@ function securityAndTelemetry(metrics) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
 
     res.on('finish', () => {
       const durationMs = Number(process.hrtime.bigint() - start) / 1e6;

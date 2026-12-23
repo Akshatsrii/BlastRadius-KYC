@@ -42,9 +42,10 @@ module.exports = function createApp(
 
   const app = express();
   const riskCache = new LruCache({ maxEntries: 200, ttlMs: 30_000 });
+  const revokedTokens = new LruCache({ maxEntries: 2000, ttlMs: 60 * 60_000 });
   const scanQueue = new JobQueue({ concurrency: 2, maxQueueSize: 50 });
   const metrics = new MetricsCollector({ windowSize: 1000 });
-  const allow = createRoleGuard(secret);
+  const allow = createRoleGuard(secret, revokedTokens);
   const scanService = createScanService({ Scan, Task, riskCache });
 
   app.use(express.json({ limit: '4mb' }));
@@ -89,7 +90,7 @@ module.exports = function createApp(
     );
   });
 
-  app.use(createAuthRouter({ User, secret }));
+  app.use(createAuthRouter({ User, secret, allow, revokedTokens }));
   app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService }));
   app.use(createRiskRouter({ allow, Scan, AccessEdge, riskCache }));
   app.use(createTasksRouter({ allow, Task, rag, draft }));

@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-function createRoleGuard(secret) {
+function createRoleGuard(secret, revokedTokens) {
   return (...roles) =>
     (req, res, next) => {
       let user;
@@ -10,6 +10,9 @@ function createRoleGuard(secret) {
         user = jwt.verify(token, secret, { algorithms: ['HS256'] });
       } catch {
         return res.status(401).json({ error: 'login karo' });
+      }
+      if (user.jti && revokedTokens && revokedTokens.get(user.jti)) {
+        return res.status(401).json({ error: 'session revoked, dobara login karo' });
       }
       req.user = user;
       if (!roles.includes(user.role)) {

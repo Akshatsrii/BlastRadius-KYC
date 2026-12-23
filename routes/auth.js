@@ -1,9 +1,10 @@
+const crypto = require('crypto');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const argon2 = require('argon2');
 const { rateLimit } = require('express-rate-limit');
 
-function createAuthRouter({ User, secret }) {
+function createAuthRouter({ User, secret, allow, revokedTokens }) {
   const router = express.Router();
   const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 });
 
@@ -17,12 +18,13 @@ function createAuthRouter({ User, secret }) {
       if (!user || !(await argon2.verify(user.passwordHash, password))) {
         return res.status(401).json({ error: 'galat login' });
       }
-      req.user = { username: user.username, role: user.role };
+      const jti = crypto.randomUUID();
+      req.user = { username: user.username, role: user.role, jti };
       return res.json({
         token: jwt.sign(
-          { username: user.username, role: user.role },
+          { username: user.username, role: user.role, jti },
           secret,
-          { expiresIn: '1h' }
+          { expiresIn: '1h', issuer: 'blastradius-kyc' }
         ),
         username: user.username,
         role: user.role,
@@ -32,6 +34,15 @@ function createAuthRouter({ User, secret }) {
       return res.status(500).json({ error: 'Internal server error' });
     }
   });
+
+  if (allow && revokedTokens) {
+    router.post('/logout', allow('admin', 'scanner'), (req, res) => {
+      if (req.user?.jti) {
+        revokedTokens.set(req.user.jti, true);
+      }
+      return res.json({ ok: true, revoked: Boolean(req.user?.jti) });
+    });
+  }
 
   return router;
 }
