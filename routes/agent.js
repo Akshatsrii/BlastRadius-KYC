@@ -1,10 +1,11 @@
 const express = require('express');
 const { runTriageAgent } = require('../agent');
 
-function createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner = runTriageAgent }) {
+function createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner = runTriageAgent, expensiveLimiter }) {
   const router = express.Router();
+  const applyExpensiveLimit = expensiveLimiter ? [expensiveLimiter] : [];
 
-  router.post('/agent/triage', allow('admin'), async (req, res) => {
+  router.post('/agent/triage', allow('admin'), ...applyExpensiveLimit, async (req, res) => {
     try {
       const { employeeId, goal } = req.body || {};
       if (typeof employeeId !== 'string' || !employeeId.trim()) {

@@ -6,7 +6,11 @@ const { LruCache } = require('./cache');
 const { JobQueue } = require('./queue');
 const { PolicyRag } = require('./rag');
 const { MetricsCollector } = require('./metrics');
-const { securityAndTelemetry } = require('./middleware/security');
+const {
+  securityAndTelemetry,
+  createExpensiveLimiter,
+  createScanLimiter,
+} = require('./middleware/security');
 const { createRoleGuard } = require('./middleware/auth');
 const { createScanService } = require('./services/scanService');
 const { createAuthRouter } = require('./routes/auth');
@@ -47,6 +51,8 @@ module.exports = function createApp(
   const metrics = new MetricsCollector({ windowSize: 1000 });
   const allow = createRoleGuard(secret, revokedTokens);
   const scanService = createScanService({ Scan, Task, riskCache });
+  const expensiveLimiter = createExpensiveLimiter();
+  const scanLimiter = createScanLimiter();
 
   app.use(express.json({ limit: '4mb' }));
   app.use(securityAndTelemetry(metrics));
@@ -91,12 +97,12 @@ module.exports = function createApp(
   });
 
   app.use(createAuthRouter({ User, secret, allow, revokedTokens }));
-  app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService }));
+  app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter }));
   app.use(createRiskRouter({ allow, Scan, AccessEdge, riskCache }));
-  app.use(createTasksRouter({ allow, Task, rag, draft }));
+  app.use(createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }));
   app.use(createRagRouter({ allow, rag }));
   app.use(createAuditRouter({ allow, Audit, auditKey, verify }));
-  app.use(createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner }));
+  app.use(createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner, expensiveLimiter }));
 
   return app;
 };

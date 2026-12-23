@@ -2,8 +2,9 @@ const express = require('express');
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 
-function createTasksRouter({ allow, Task, rag, draft }) {
+function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   const router = express.Router();
+  const applyExpensiveLimit = expensiveLimiter ? [expensiveLimiter] : [];
 
   router.get('/tasks', allow('admin'), async (_req, res) => {
     try {
@@ -35,7 +36,7 @@ function createTasksRouter({ allow, Task, rag, draft }) {
     }
   });
 
-  router.post('/tasks/:id/draft', allow('admin'), async (req, res) => {
+  router.post('/tasks/:id/draft', allow('admin'), ...applyExpensiveLimit, async (req, res) => {
     try {
       if (!OBJECT_ID_RE.test(req.params.id)) {
         return res.status(400).json({ error: 'galat id' });

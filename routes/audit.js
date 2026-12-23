@@ -65,6 +65,48 @@ function createAuditRouter({ allow, Audit, auditKey, verify }) {
     }
   });
 
+  router.get('/audit/alerts', allow('admin'), async (_req, res) => {
+    try {
+      const entries = await Audit.find().sort({ seq: 1 }).lean();
+      const firstBadIndex = verify(entries, auditKey);
+      const recent = entries.slice(-200);
+
+      let unauthorized401 = 0;
+      let forbidden403 = 0;
+      let serverErrors5xx = 0;
+
+      for (const e of recent) {
+        if (e.status === 401) unauthorized401 += 1;
+        else if (e.status === 403) forbidden403 += 1;
+        else if (e.status >= 500) serverErrors5xx += 1;
+      }
+
+      const alerts = [];
+      if (firstBadIndex !== -1) {
+        alerts.push({ severity: 'critical', code: 'AUDIT_CHAIN_TAMPERED', detail: `Hash chain broken at index ${firstBadIndex}` });
+      }
+      if (unauthorized401 >= 3) {
+        alerts.push({ severity: 'high', code: 'AUTH_FAILURE_SPIKE', detail: `${unauthorized401} failed authentication (401) attempts in last ${recent.length} events` });
+      }
+      if (forbidden403 >= 2) {
+        alerts.push({ severity: 'medium', code: 'RBAC_PROBE_DETECTED', detail: `${forbidden403} forbidden (403) privilege checks triggered` });
+      }
+      if (serverErrors5xx > 0) {
+        alerts.push({ severity: 'medium', code: 'SERVER_ERROR_SPIKE', detail: `${serverErrors5xx} 5xx server errors recorded` });
+      }
+
+      return res.json({
+        checkedEntries: entries.length,
+        chainIntact: firstBadIndex === -1,
+        counts: { unauthorized401, forbidden403, serverErrors5xx },
+        alerts,
+      });
+    } catch (err) {
+      console.error('Audit alerts error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
   return router;
 }
 

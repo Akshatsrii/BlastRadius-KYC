@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { rateLimit } = require('express-rate-limit');
 
 /**
  * Attaches correlation ID, strict API security headers (CSP, nosniff, DENY),
@@ -28,4 +29,24 @@ function securityAndTelemetry(metrics) {
   };
 }
 
-module.exports = { securityAndTelemetry };
+function createExpensiveLimiter() {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many heavy AI/OCR requests, thodi der baad try karo' },
+  });
+}
+
+function createScanLimiter() {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Scan rate limit exceeded' },
+  });
+}
+
+module.exports = { securityAndTelemetry, createExpensiveLimiter, createScanLimiter };

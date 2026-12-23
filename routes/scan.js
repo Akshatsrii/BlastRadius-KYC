@@ -34,10 +34,12 @@ function validateScanBody(body) {
   return null;
 }
 
-function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
+function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter }) {
   const router = express.Router();
+  const applyScanLimit = scanLimiter ? [scanLimiter] : [];
+  const applyExpensiveLimit = expensiveLimiter ? [expensiveLimiter] : [];
 
-  router.post('/scan', allow('scanner'), async (req, res) => {
+  router.post('/scan', allow('scanner'), ...applyScanLimit, async (req, res) => {
     try {
       const validationError = validateScanBody(req.body);
       if (validationError) return res.status(400).json({ error: validationError });
@@ -52,7 +54,7 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
     }
   });
 
-  router.post('/scan/async', allow('scanner'), (req, res) => {
+  router.post('/scan/async', allow('scanner'), ...applyScanLimit, (req, res) => {
     const validationError = validateScanBody(req.body);
     if (validationError) return res.status(400).json({ error: validationError });
 
@@ -76,7 +78,7 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
     return res.json(job);
   });
 
-  router.post('/scan/image', allow('scanner'), async (req, res) => {
+  router.post('/scan/image', allow('scanner'), ...applyExpensiveLimit, async (req, res) => {
     try {
       const { employeeId, imageBase64 } = req.body || {};
       if (
