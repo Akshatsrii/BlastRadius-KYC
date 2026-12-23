@@ -1,20 +1,37 @@
 const express = require('express');
 
+const MAX_MAILS = 500;
+const MAX_MAIL_CHARS = 50_000;
+
+function validateScanBody(body) {
+  const { employeeId, mails } = body || {};
+  if (
+    typeof employeeId !== 'string' ||
+    !employeeId.trim() ||
+    employeeId.trim().length > 80 ||
+    !Array.isArray(mails) ||
+    !mails.every((m) => typeof m === 'string')
+  ) {
+    return 'employeeId aur mails chahiye';
+  }
+  if (mails.length > MAX_MAILS) {
+    return `mails limit exceeded (max ${MAX_MAILS})`;
+  }
+  if (mails.some((m) => m.length > MAX_MAIL_CHARS)) {
+    return `single mail length exceeded (max ${MAX_MAIL_CHARS} chars)`;
+  }
+  return null;
+}
+
 function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
   const router = express.Router();
 
   router.post('/scan', allow('scanner'), async (req, res) => {
     try {
-      const { employeeId, mails } = req.body || {};
-      if (
-        typeof employeeId !== 'string' ||
-        !employeeId.trim() ||
-        !Array.isArray(mails) ||
-        !mails.every((m) => typeof m === 'string')
-      ) {
-        return res.status(400).json({ error: 'employeeId aur mails chahiye' });
-      }
+      const validationError = validateScanBody(req.body);
+      if (validationError) return res.status(400).json({ error: validationError });
 
+      const { employeeId, mails } = req.body;
       const findings = scan(mails);
       const result = await scanService.persistFindings(employeeId.trim(), findings);
       return res.json(result);
@@ -25,15 +42,10 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService }) {
   });
 
   router.post('/scan/async', allow('scanner'), (req, res) => {
-    const { employeeId, mails } = req.body || {};
-    if (
-      typeof employeeId !== 'string' ||
-      !employeeId.trim() ||
-      !Array.isArray(mails) ||
-      !mails.every((m) => typeof m === 'string')
-    ) {
-      return res.status(400).json({ error: 'employeeId aur mails chahiye' });
-    }
+    const validationError = validateScanBody(req.body);
+    if (validationError) return res.status(400).json({ error: validationError });
+
+    const { employeeId, mails } = req.body;
 
     try {
       const cleanEmployeeId = employeeId.trim();

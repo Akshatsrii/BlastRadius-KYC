@@ -1,5 +1,6 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { analyzeBlastRadius } = require('./graph');
+const { assertNoRawPii, sanitizePromptInput } = require('./security/piiGuard');
 
 const AGENT_TOOLS = [
   {
@@ -107,6 +108,8 @@ async function runTriageAgent(
   { employeeId, goal = 'Assess breach blast radius and prioritize remediation' },
   { Scan, Task, AccessEdge, rag, client = null, maxSteps = 5 }
 ) {
+  assertNoRawPii(employeeId, 'employeeId');
+  const safeGoal = sanitizePromptInput(goal, 240);
   const executeTool = createAgentToolRunner({ Scan, Task, AccessEdge, rag });
   const steps = [];
   const citations = new Map();
@@ -124,7 +127,7 @@ async function runTriageAgent(
     const messages = [
       {
         role: 'user',
-        content: `Investigate employee "${employeeId}". Goal: ${goal}. Use the provided tools (never invent numbers or policy IDs) and produce a concise 3-4 sentence security triage plan.`,
+        content: `Investigate employee "${employeeId}". Goal: ${safeGoal}. Use the provided tools (never invent numbers or policy IDs) and produce a concise 3-4 sentence security triage plan.`,
       },
     ];
 
@@ -149,7 +152,7 @@ async function runTriageAgent(
         return {
           mode: 'anthropic-tool-loop',
           employeeId,
-          goal,
+          goal: safeGoal,
           summary: summary || 'Triage completed.',
           steps,
           citations: [...citations.values()],
@@ -195,7 +198,7 @@ async function runTriageAgent(
   return {
     mode: 'deterministic-planner',
     employeeId,
-    goal,
+    goal: safeGoal,
     summary,
     steps,
     citations: [...citations.values()],

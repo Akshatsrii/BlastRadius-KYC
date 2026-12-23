@@ -19,6 +19,9 @@ function createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner = r
       );
       return res.json(report);
     } catch (err) {
+      if (err.status === 400) {
+        return res.status(400).json({ error: err.message });
+      }
       console.error('Agent triage error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }

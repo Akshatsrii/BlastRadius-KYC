@@ -115,8 +115,9 @@ function scan(mails) {
   if (!Array.isArray(mails)) return [];
 
   const found = new Map(); // count each unique finding once
-  for (const text of mails) {
-    if (typeof text !== 'string') continue;
+  for (const rawText of mails) {
+    if (typeof rawText !== 'string') continue;
+    const text = rawText.length > 100_000 ? rawText.slice(0, 100_000) : rawText;
     for (const { type, weight, regex, valid } of detectors) {
       regex.lastIndex = 0;
       for (const match of text.matchAll(regex)) {

@@ -1,4 +1,5 @@
 const Anthropic = require('@anthropic-ai/sdk');
+const { assertNoRawPii } = require('./security/piiGuard');
 
 let defaultClient = null;
 
@@ -28,6 +29,9 @@ async function draftReminder(findings, client = getClient(), citations = []) {
           .join(' | ')}`
       : '';
 
+  const userPrompt = `Mailbox scan mein ye mila: ${JSON.stringify(counts)}.${policyContext} Reminder ka draft likho.`;
+  assertNoRawPii(userPrompt, 'LLM reminder prompt');
+
   const msg = await client.messages.create({
     model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
     max_tokens: 400,
@@ -36,7 +40,7 @@ async function draftReminder(findings, client = getClient(), citations = []) {
     messages: [
       {
         role: 'user',
-        content: `Mailbox scan mein ye mila: ${JSON.stringify(counts)}.${policyContext} Reminder ka draft likho.`,
+        content: userPrompt,
       },
     ],
   });
