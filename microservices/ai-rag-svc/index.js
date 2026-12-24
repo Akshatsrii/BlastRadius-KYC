@@ -1,0 +1,155 @@
+require('dotenv').config();
+const express = require('express');
+const mongoose = require('mongoose');
+const { verifyServiceAuth } = require('../../packages/shared/serviceAuth');
+const { PolicyRag } = require('../../rag');
+const { analyzeBlastRadius } = require('../../graph');
+const draftReminder = require('../../assist');
+const { runTriageAgent } = require('../../agent');
+const Scan = require('../../models/Scan');
+const Task = require('../../models/Task');
+const AccessEdge = require('../../models/AccessEdge');
+
+const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const NODE_ID_RE = /^[a-zA-Z0-9._:-]{1,80}$/;
+const ALLOWED_TYPES = new Set(['employee', 'mailbox', 'shared_drive', 'kyc_vault', 'crm_export']);
+const ALLOWED_RELATIONS = new Set(['owns_mailbox', 'reads_drive', 'exports_report', 'accesses_vault']);
+
+function createAiRagServiceApp({
+  serviceSecret,
+  rag = new PolicyRag(),
+  draft = draftReminder,
+  agentRunner = runTriageAgent,
+} = {}) {
+  if (!serviceSecret || serviceSecret.length < 32) {
+    throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
+  }
+
+  const app = express();
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
+
+  app.get('/health', (_req, res) =>
+    res.json({ ok: true, service: 'ai-rag-svc', policyChunks: rag.chunks.length })
+  );
+
+  const guard = verifyServiceAuth(serviceSecret);
+
+  app.post('/internal/rag/query', guard, (req, res) => {
+    const { query, topK } = req.body || {};
+    if (typeof query !== 'string' || !query.trim()) {
+      return res.status(400).json({ error: 'query chahiye' });
+    }
+    const k = Math.min(Math.max(Number(topK) || 3, 1), 8);
+    return res.json({ query: query.trim(), matches: rag.retrieve(query.trim(), k) });
+  });
+
+  app.get('/internal/blast-radius/:employeeId', guard, async (req, res) => {
+    try {
+      const employeeId = req.params.employeeId.trim();
+      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      const [edges, latestScan] = await Promise.all([
+        AccessEdge.find().lean(),
+        Scan.findOne({ employeeId }).sort({ createdAt: -1 }).lean(),
+      ]);
+      const graph = analyzeBlastRadius(employeeId, edges);
+      return res.json({
+        ...graph,
+        scanRisk: latestScan ? latestScan.risk : 0,
+        findings: latestScan ? latestScan.findings : [],
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/graph/edges', guard, async (req, res) => {
+    try {
+      const { from, to, toType, relation, sensitivity, recordsExposed } = req.body || {};
+      if (
+        typeof from !== 'string' ||
+        typeof to !== 'string' ||
+        !NODE_ID_RE.test(from.trim()) ||
+        !NODE_ID_RE.test(to.trim()) ||
+        from.trim() === to.trim()
+      ) {
+        return res.status(400).json({ error: 'Valid non-self-loop from aur to node IDs chahiye' });
+      }
+      const edge = await AccessEdge.findOneAndUpdate(
+        { from: from.trim(), to: to.trim() },
+        {
+          toType: ALLOWED_TYPES.has(toType) ? toType : 'shared_drive',
+          relation: ALLOWED_RELATIONS.has(relation) ? relation : 'reads_drive',
+          sensitivity: Math.min(Math.max(Math.round(Number(sensitivity) || 5), 1), 10),
+          recordsExposed: Math.min(Math.max(Math.round(Number(recordsExposed) || 0), 0), 10_000_000),
+        },
+        { upsert: true, returnDocument: 'after' }
+      );
+      return res.json(edge);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/tasks/:id/draft', guard, async (req, res) => {
+    try {
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      const task = await Task.findById(req.params.id);
+      if (!task) return res.status(404).json({ error: 'task nahi mila' });
+      const citations = rag.retrieve(`${task.type} ${task.action}`, 2);
+      const text = await draft([{ type: task.type }], undefined, citations);
+      return res.json({ draft: text, citations });
+    } catch (err) {
+      if (err.status === 503 || err.status === 400) {
+        return res.status(err.status).json({ error: err.message });
+      }
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/agent/triage', guard, async (req, res) => {
+    try {
+      const { employeeId, goal } = req.body || {};
+      if (typeof employeeId !== 'string' || !employeeId.trim()) {
+        return res.status(400).json({ error: 'employeeId chahiye' });
+      }
+      const report = await agentRunner(
+        {
+          employeeId: employeeId.trim(),
+          goal: typeof goal === 'string' && goal.trim() ? goal.trim() : undefined,
+        },
+        { Scan, Task, AccessEdge, rag }
+      );
+      return res.json(report);
+    } catch (err) {
+      if (err.status === 400) return res.status(400).json({ error: err.message });
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  const PORT = Number(process.env.AI_RAG_SVC_PORT) || 3002;
+  const HOST = process.env.HOST || '127.0.0.1';
+  const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
+  const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
+  const app = createAiRagServiceApp({ serviceSecret });
+
+  mongoose
+    .connect(MONGO_URI)
+    .then(() => app.listen(PORT, HOST, () => console.log(`ai-rag-svc ready on ${HOST}:${PORT}`)))
+    .catch((err) => {
+      console.error('ai-rag-svc DB failed:', err.message);
+      process.exit(1);
+    });
+}
+
+module.exports = { createAiRagServiceApp };
