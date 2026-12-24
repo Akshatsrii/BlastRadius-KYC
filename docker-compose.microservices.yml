@@ -1,0 +1,58 @@
+services:
+  mongo:
+    image: mongo:7
+    volumes:
+      - micro_data:/data/db
+
+  audit-svc:
+    build: .
+    command: ["node", "microservices/audit-svc/index.js"]
+    depends_on: [mongo]
+    environment:
+      HOST: 0.0.0.0
+      AUDIT_SVC_PORT: 3003
+      MONGO_URI: mongodb://mongo:27017/blastradius
+      AUDIT_KEY: ${AUDIT_KEY}
+      SERVICE_HMAC_SECRET: ${SERVICE_HMAC_SECRET}
+
+  scanner-svc:
+    build: .
+    command: ["node", "microservices/scanner-svc/index.js"]
+    depends_on: [mongo]
+    environment:
+      HOST: 0.0.0.0
+      SCANNER_SVC_PORT: 3001
+      MONGO_URI: mongodb://mongo:27017/blastradius
+      VAULT_KEY: ${VAULT_KEY}
+      SERVICE_HMAC_SECRET: ${SERVICE_HMAC_SECRET}
+
+  ai-rag-svc:
+    build: .
+    command: ["node", "microservices/ai-rag-svc/index.js"]
+    depends_on: [mongo]
+    environment:
+      HOST: 0.0.0.0
+      AI_RAG_SVC_PORT: 3002
+      MONGO_URI: mongodb://mongo:27017/blastradius
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SERVICE_HMAC_SECRET: ${SERVICE_HMAC_SECRET}
+
+  gateway:
+    build: .
+    command: ["node", "microservices/gateway/index.js"]
+    depends_on: [mongo, audit-svc, scanner-svc, ai-rag-svc]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      HOST: 0.0.0.0
+      GATEWAY_PORT: 3000
+      MONGO_URI: mongodb://mongo:27017/blastradius
+      JWT_SECRET: ${JWT_SECRET}
+      VAULT_KEY: ${VAULT_KEY}
+      SERVICE_HMAC_SECRET: ${SERVICE_HMAC_SECRET}
+      SCANNER_SVC_URL: http://scanner-svc:3001
+      AI_RAG_SVC_URL: http://ai-rag-svc:3002
+      AUDIT_SVC_URL: http://audit-svc:3003
+
+volumes:
+  micro_data:
