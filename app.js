@@ -96,7 +96,7 @@ module.exports = function createApp(
     );
   });
 
-  app.use(createAuthRouter({ User, secret, allow, revokedTokens }));
+  app.use(createAuthRouter({ User, secret, allow, revokedTokens, vaultKey: process.env.VAULT_KEY || secret }));
   app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter }));
   app.use(createRiskRouter({ allow, Scan, AccessEdge, riskCache }));
   app.use(createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }));

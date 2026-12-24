@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "start": "node server.js",
-    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js shared.test.js auditSvc.test.js scannerSvc.test.js aiRagSvc.test.js",
+    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js shared.test.js auditSvc.test.js scannerSvc.test.js aiRagSvc.test.js mfa.test.js",
     "mcp": "node mcp-server.js"
   },
   "dependencies": {
