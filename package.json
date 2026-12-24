@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "description": "Pre-breach sensitive data exposure scanner and blast radius analyzer for employee accounts",
   "main": "server.js",
+  "workspaces": [
+    "packages/*",
+    "microservices/*"
+  ],
   "scripts": {
     "start": "node server.js",
-    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js",
+    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js shared.test.js",
     "mcp": "node mcp-server.js"
   },
   "dependencies": {
