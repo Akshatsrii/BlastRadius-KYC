@@ -1,4 +1,4 @@
-export default function TelemetryPanel({ metrics }) {
+export default function TelemetryPanel({ metrics, health }) {
   if (!metrics) return <p className="empty">Metrics loading...</p>;
 
   const cacheTotal = (metrics.cache?.hits || 0) + (metrics.cache?.misses || 0);
@@ -26,6 +26,19 @@ export default function TelemetryPanel({ metrics }) {
           <strong className="kpi-value ok">{hitRate}% ({metrics.cache?.hits ?? 0} hits)</strong>
         </div>
       </div>
+
+      {health?.circuits && (
+        <div className="blast-card">
+          <h3>Microservices Circuit Breakers</h3>
+          <div className="blast-kpis">
+            {Object.values(health.circuits).map((c) => (
+              <span key={c.name} className={`pill ${c.state === 'OPEN' ? 'danger' : ''}`}>
+                <code>{c.name}</code>: <b>{c.state}</b> (failures {c.failures})
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="table-wrap">
         <table>

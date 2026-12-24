@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** full-stack prototype verified locally (`31` backend tests across `10` suites, `oxlint` `0` errors, Vite build, live MongoDB E2E flow, and live MCP stdio handshake).
+**Status:** microservices & banking-grade prototype verified locally (`42` backend tests across `18` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
 
 ---
 
@@ -16,39 +16,23 @@ In July 2026, Bank of Baroda reported that a compromised employee email account 
 
 ---
 
-## System Architecture
+## Microservices Architecture (`npm run start:micro`)
+
+BlastRadius runs either as a single modular Express composition (`npm start`) or as **4 zero-trust microservices** behind a resilient API Gateway (`npm run start:micro` / `docker-compose.microservices.yml`):
 
 ```mermaid
 flowchart LR
-    UI["React Security Console (Admin / Scanner)"] -->|"Vite Proxy"| API["Express API + JWT/Argon2 RBAC"]
-    MCP["MCP Client (Claude / IDE)"] -->|"stdio JSON-RPC"| MCPSRV["mcp-server.js (6 Tools)"]
-    API -->|"POST /agent/triage"| AGENT["agent.js (ReAct Triage Agent)"]
-    AGENT --> GRAPH
-    AGENT --> RAG
-    AGENT --> DB
+    UI["React Security Console (Admin / Scanner)"] -->|"JWT + TOTP MFA"| GW["microservices/gateway (:3000)"]
+    MCP["MCP Client"] -->|"stdio JSON-RPC"| MCPSRV["mcp-server.js (6 Tools)"]
 
-    API -->|"Sync or 202 Queue"| Q["JobQueue (Bounded Concurrency)"]
-    Q -->|"Text"| SCAN["scanner.js (Verhoeff Aadhaar, PAN, Secret)"]
-    API -->|"Base64 Image"| OCR["ocr.js (Sharp + Tesseract)"]
-    OCR -->|"Extracted Text (Discarded)"| SCAN
+    GW -->|"HMAC + CircuitBreaker"| SCANSVC["microservices/scanner-svc (:3001)"]
+    GW -->|"HMAC + CircuitBreaker"| AISVC["microservices/ai-rag-svc (:3002)"]
+    GW -->|"HMAC + CircuitBreaker"| AUDITSVC["microservices/audit-svc (:3003)"]
 
-    API -->|"O(1) TTL Cache"| CACHE["LruCache (GET /risk)"]
-    API -->|"Invalidates on Scan"| CACHE
-
-    SCAN -->|"{ type, weight } Only"| DB[("MongoDB: Scan, Task, Audit, User, AccessEdge")]
-    API -->|"O(V+E) BFS"| GRAPH["graph.js (Blast Radius Paths)"]
-    GRAPH --> DB
-
-    API -->|"BM25 + TF-IDF Cosine"| RAG["rag.js (policies/kyc-retention.md)"]
-    RAG -->|"Citations + Counts Only"| LLM["assist.js (Anthropic Claude)"]
-
-    API -->|"on finish (No Req Body)"| AUDIT["audit.js (seq + HMAC-SHA256 Chain)"]
-    AUDIT --> DB
-
-    MCPSRV --> SCAN
-    MCPSRV --> GRAPH
-    MCPSRV --> RAG
-    MCPSRV --> DB
+    SCANSVC -->|"AES-256-GCM + Blind Index"| DB[("MongoDB: Scan, Task, VaultToken, AccessEdge, Audit, User")]
+    AISVC -->|"BFS + BM25/TF-IDF + Agent"| DB
+    AUDITSVC -->|"seq + HMAC-SHA256 Chain"| DB
+    AISVC -->|"Counts + [POL-XX] Only"| LLM["Anthropic Claude"]
 ```
 
 ---
@@ -130,7 +114,8 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | **Prompt Injection & LLM/OCR Abuse** | Control-pattern filtering on agent `goal`, PNG/JPEG/WEBP magic-byte validation, and per-route rate limits | [routes/scan.js](routes/scan.js), [middleware/security.js](middleware/security.js) |
 | **ReDoS / Oversized Mail DoS** | Hard caps (`MAX_MAILS = 500`, `MAX_MAIL_CHARS = 50,000`, `100k` scanner slice) | [routes/scan.js](routes/scan.js), [scanner.js](scanner.js) |
 | **CSV Formula Injection (CWE-1236)** | Leading `[=+\-@\t\r]` prefixed with `'` on `/audit/export?format=csv` | [routes/audit.js](routes/audit.js) |
-| **Brute-Force / RBAC Probes** | Login rate limit + `/audit/alerts` SIEM anomaly detection (`401`/`403` spikes + HMAC break) | [routes/audit.js](routes/audit.js) |
+| **Brute-Force / Compromised Account** | 5-attempt account lockout (`423 Locked`), optional RFC-6238 TOTP 2FA (`/mfa/setup`, `/mfa/verify`), `/audit/alerts` | [routes/auth.js](routes/auth.js), [security/totp.js](security/totp.js) |
+| **At-Rest Vault & Service Spoofing** | AES-256-GCM encrypted `VaultToken` + HMAC blind indexing; zero-trust `x-service-signature` (`±30s` replay guard) + `CircuitBreaker` | [security/cryptoVault.js](security/cryptoVault.js), [packages/shared/serviceAuth.js](packages/shared/serviceAuth.js) |
 | **Clickjacking / MIME Sniffing** | `CSP: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Cache-Control: no-store` | [middleware/security.js](middleware/security.js) |
 
 ---
@@ -149,7 +134,8 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **Fix Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): `pending` → `approved` → `verified` (or reopened `pending`).
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 6 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
 - [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, risk table + spike history, interactive SVG Blast Radius graph, approvals, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`31` tests across `10` suites).
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`42` tests across `18` suites).
+- [x] **Zero-Trust Microservices (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end with HMAC service auth, AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
@@ -240,10 +226,12 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 31 tests across 10 suites
+npm test               # runs 42 tests across 18 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
-npm start
+npm start              # single-process server
+# OR boot all 4 zero-trust microservices locally:
+npm run start:micro
 ```
 
 Start the React security console in a second terminal:

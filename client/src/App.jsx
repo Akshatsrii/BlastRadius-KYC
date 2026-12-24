@@ -7,6 +7,7 @@ import PolicyRagPanel from './components/PolicyRagPanel';
 import AuditPanel from './components/AuditPanel';
 import TelemetryPanel from './components/TelemetryPanel';
 import AgentPanel from './components/AgentPanel';
+import MfaPanel from './components/MfaPanel';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
@@ -67,7 +68,9 @@ export default function App() {
 
   function handleLogin(e) {
     e.preventDefault();
-    const body = JSON.stringify(Object.fromEntries(new FormData(e.target)));
+    const raw = Object.fromEntries(new FormData(e.target));
+    if (!raw.otp) delete raw.otp;
+    const body = JSON.stringify(raw);
     runAction(async () => {
       const { data } = await apiRequest('/login', '', { method: 'POST', body });
       if (data.role === 'admin') {
@@ -189,6 +192,12 @@ export default function App() {
             placeholder="Password"
             autoComplete="current-password"
             required
+          />
+          <input
+            name="otp"
+            placeholder="6-digit MFA OTP (if enabled)"
+            inputMode="numeric"
+            maxLength={6}
           />
           <button type="submit" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign in'}
@@ -460,7 +469,16 @@ export default function App() {
         />
       )}
 
-      {tab === 'telemetry' && <TelemetryPanel metrics={metrics} />}
+      {tab === 'telemetry' && (
+        <>
+          <TelemetryPanel metrics={metrics} health={health} />
+          <MfaPanel
+            token={auth.token}
+            initialEnabled={auth.mfaEnabled}
+            onEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
+          />
+        </>
+      )}
 
       {tab === 'agent' && <AgentPanel token={auth.token} employees={rows} />}
     </main>

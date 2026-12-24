@@ -9,6 +9,8 @@ export default defineConfig({
     proxy: {
       '/login': target,
       '/logout': target,
+      '/mfa': target,
+      '/vault': target,
       '/scan': target,
       '/jobs': target,
       '/risk': target,
