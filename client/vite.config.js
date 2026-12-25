@@ -16,6 +16,7 @@ export default defineConfig({
       '/risk': target,
       '/tasks': target,
       '/blast-radius': target,
+      '/compliance': target,
       '/graph': target,
       '/rag': target,
       '/audit': target,

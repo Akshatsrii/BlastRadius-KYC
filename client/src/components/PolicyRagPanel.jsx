@@ -3,6 +3,7 @@ const PRESET_QUERIES = [
   'Exposed password rotation before deletion',
   'Rescan verified vs reopened pending',
   'API token secret key rotation',
+  'DPDP passport KYC safeguards',
 ];
 
 export default function PolicyRagPanel({ query, setQuery, matches, loading, onSearch }) {
@@ -37,7 +38,7 @@ export default function PolicyRagPanel({ query, setQuery, matches, loading, onSe
             <div className="policy-head">
               <strong><code>[{m.id}]</code> {m.title}</strong>
               <span className="muted">
-                Hybrid {m.score} (BM25 {m.bm25} • Cosine {m.cosine})
+                Hybrid {m.score} (BM25 {m.bm25} • Cosine {m.cosine}{m.rrf !== undefined ? ` • RRF ${m.rrf}` : ''})
               </span>
             </div>
             <p>{m.content}</p>

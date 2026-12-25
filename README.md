@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** microservices & banking-grade prototype verified locally (`42` backend tests across `18` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
+**Status:** microservices & banking-grade prototype verified locally (`47` backend tests across `19` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
 
 ---
 
@@ -122,19 +122,20 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 ## Features
 
-- [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), Luhn-checksum Payment Cards (`CARD`), PAN (`space`/`-`/case-insensitive + TitleCase guard), Indian `PHONE` & `IFSC`, password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication; raw values are never returned or persisted.
+- [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), Luhn-checksum Payment Cards (`CARD`), PAN (`space`/`-`/case-insensitive + TitleCase guard), Indian `PHONE`, `IFSC`, `UPI_ID` (Indian PSP handles), context-guarded `PASSPORT`, password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication; raw values are never returned or persisted.
 - [x] **Autonomous Security Triage AI Agent** ([agent.js](agent.js), [routes/agent.js](routes/agent.js)): Bounded multi-step tool-calling agent (`POST /agent/triage`) combining exposure lookup, BFS blast radius, pending tasks, hybrid Policy RAG, and least-privilege edge-cut prioritization (Anthropic tool loop when keyed, deterministic multi-tool planner fallback otherwise).
-- [x] **Blast Radius Graph & Risk Timeline** ([graph.js](graph.js), [models/AccessEdge.js](models/AccessEdge.js)): Adjacency-list + **BFS shortest-path reachability** ($O(V + E)$) (`GET /blast-radius/:employeeId`, `POST /graph/edges`) plus chronological scan history & spike detection (`GET /risk/:employeeId/history`).
-- [x] **Hybrid Policy RAG** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): Inverted-index **BM25 + TF-IDF Cosine Similarity** over 10 banking KYC, PCI-DSS & secret-rotation policies (`POST /rag/query`).
+- [x] **Blast Radius Graph, What-If Simulator & Risk Timeline** ([graph.js](graph.js), [models/AccessEdge.js](models/AccessEdge.js)): Adjacency-list + **BFS shortest-path reachability** ($O(V + E)$), interactive **What-If Edge Cut Simulator** (`POST /blast-radius/:employeeId/simulate`), edge revocation (`DELETE /graph/edges`), plus chronological scan history & spike detection (`GET /risk/:employeeId/history`).
+- [x] **Hybrid Policy RAG (BM25 + Cosine + RRF)** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): Inverted-index **BM25 + TF-IDF Cosine Similarity + Reciprocal Rank Fusion (RRF)** with domain synonym expansion over 11 banking KYC, DPDP Act 2023, PCI-DSS & secret-rotation policies (`POST /rag/query`).
+- [x] **Banking Regulatory Compliance Posture Engine** ([compliance.js](compliance.js)): Maps live exposures, SLA timers, and audit-chain integrity to **UIDAI / DPDP Act 2023**, **RBI KYC Master Direction**, **PCI-DSS v4.0**, and **CERT-In 2022** controls (`GET /compliance/posture`).
 - [x] **O(1) TTL LRU Cache & Write Invalidation** ([cache.js](cache.js)): Caches `GET /risk` (`X-Cache: HIT | MISS`) and invalidates on any scan.
 - [x] **Bounded Async Scan Queue** ([queue.js](queue.js)): Worker queue with backpressure (`POST /scan/async` → `202`, `GET /jobs/:id`).
 - [x] **OCR Image Scan Endpoint** ([ocr.js](ocr.js), `POST /scan/image`): `sharp` + `tesseract.js` scan; discards image and raw OCR text immediately.
 - [x] **Tamper-Evident Audit Hash Chain & CSV Export** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining (`GET /audit/verify`, `GET /audit/logs`, `GET /audit/export?format=csv`).
 - [x] **SRE Telemetry & Security Headers** ([metrics.js](metrics.js), [middleware/security.js](middleware/security.js)): Circular ring-buffer `p50`/`p95`/`p99` latency metrics (`GET /metrics`, `GET /metrics/prometheus`), `X-Request-Id` correlation, `nosniff`, `DENY`, and graceful `SIGINT`/`SIGTERM` shutdown.
-- [x] **Fix Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): `pending` → `approved` → `verified` (or reopened `pending`).
-- [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 6 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
-- [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, risk table + spike history, interactive SVG Blast Radius graph, approvals, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`42` tests across `18` suites).
+- [x] **4-Eyes Remediation Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): Severity-based SLA timers (`2h–72h`), dual-control (`POST /tasks/:id/co-approve`), false-positive rejection (`POST /tasks/:id/reject`), and `pending` → `approved` → `verified` (or reopened `pending`) rescan state machine.
+- [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 7 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `simulate_blast_cut`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
+- [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, Regulatory Compliance Posture tab, risk table + spike history, interactive SVG What-If Blast Radius simulator, 4-eyes task approvals/SLAs, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`47` tests across `19` suites).
 - [x] **Zero-Trust Microservices (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end with HMAC service auth, AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
@@ -155,10 +156,15 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | `GET /risk` | `admin` | LRU-cached employee risk ranking (`X-Cache: HIT/MISS`) |
 | `GET /risk/:employeeId/history` | `admin` | Chronological scan timeline, risk delta & spike detection |
 | `GET /blast-radius/:employeeId` | `admin` | BFS shortest-path downstream exposure analysis |
+| `POST /blast-radius/:employeeId/simulate` | `admin` | What-If edge-cut blast reduction simulator + optimal cut ranking |
 | `POST /graph/edges` | `admin` | Upsert custom access graph edge |
+| `DELETE /graph/edges` | `admin` | Revoke custom downstream access edge |
+| `GET /compliance/posture` | `admin` | RBI, DPDP Act 2023, PCI-DSS & CERT-In posture score |
 | `POST /agent/triage` | `admin` | Run autonomous multi-step AI triage agent |
-| `GET /tasks` | `admin` | List pending remediation tasks |
+| `GET /tasks` | `admin` | List remediation tasks (`?status=pending\|approved\|verified\|rejected\|all`) |
 | `POST /tasks/:id/approve` | `admin` | Approve pending task (verified on next clean rescan) |
+| `POST /tasks/:id/co-approve` | `admin` | 4-eyes second-admin co-approval (blocks same admin with `409`) |
+| `POST /tasks/:id/reject` | `admin` | Reject false positive / accept risk with reason |
 | `POST /tasks/:id/draft` | `admin` | Draft reminder with Claude + Policy RAG citations |
 | `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
 | `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
@@ -226,7 +232,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 42 tests across 18 suites
+npm test               # runs 47 tests across 19 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start              # single-process server

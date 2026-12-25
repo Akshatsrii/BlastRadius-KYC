@@ -276,6 +276,35 @@ tr:last-child td {
 .graph-edge {
   stroke: #64748b;
   stroke-width: 2;
+  transition: stroke 0.2s, stroke-dasharray 0.2s;
+}
+
+.graph-edge.cut {
+  stroke: #dc2626;
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+}
+
+.graph-node-group.severed {
+  opacity: 0.35;
+}
+
+.sim-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid #16a34a66;
+  border-radius: 8px;
+  background: #16a34a14;
+}
+
+.compliance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.dot-cut {
+  background: #dc2626;
 }
 
 .edge-label {

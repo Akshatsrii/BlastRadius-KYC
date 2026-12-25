@@ -1,4 +1,13 @@
-export default function BlastGraph({ graph }) {
+export default function BlastGraph({
+  graph,
+  simulation,
+  cutEdges = [],
+  onToggleEdgeCut,
+  onSimulateOptimal,
+  onClearSimulation,
+  onRevokeEdge,
+  loading,
+}) {
   if (!graph) return null;
 
   const hops = new Map();
@@ -29,13 +38,16 @@ export default function BlastGraph({ graph }) {
     });
   });
 
+  const cutSet = new Set(cutEdges.map((e) => `${e.from}->${e.to}`));
+  const severedSet = new Set(simulation?.reduction?.severedNodeIds || []);
+
   return (
     <div className="blast-card">
       <div className="blast-summary">
         <div>
           <h3>Blast Radius: <code>{graph.root}</code></h3>
           <p className="subtitle">
-            BFS reachability ({graph.usingDefaultTopology ? 'default banking topology' : 'custom access graph'})
+            BFS reachability ({graph.usingDefaultTopology ? 'default banking topology' : 'custom access graph'}) • Click any edge to run What-If cut simulation
           </p>
         </div>
         <div className="blast-kpis">
@@ -46,10 +58,44 @@ export default function BlastGraph({ graph }) {
         </div>
       </div>
 
+      <div className="toolbar">
+        <button
+          type="button"
+          disabled={loading || !(graph.edges || []).length}
+          onClick={onSimulateOptimal}
+        >
+          Simulate Optimal Cut
+        </button>
+        {cutEdges.length > 0 && (
+          <button type="button" className="secondary" disabled={loading} onClick={onClearSimulation}>
+            Clear Simulation ({cutEdges.length})
+          </button>
+        )}
+      </div>
+
+      {simulation && (
+        <div className="sim-banner" role="status">
+          <div>
+            <b>What-If Simulation Impact:</b>{' '}
+            Exposed records drop from <b>{simulation.before.totalRecordsExposed.toLocaleString()}</b> to{' '}
+            <b>{simulation.after.totalRecordsExposed.toLocaleString()}</b>{' '}
+            (<span className="kpi-value ok" style={{ fontSize: '0.95rem' }}>
+              -{simulation.reduction.recordsSaved.toLocaleString()} records / -{simulation.reduction.recordsSavedPct}%
+            </span>) • Blast Score -{simulation.reduction.blastScoreSavedPct}%
+          </div>
+          {simulation.reduction.severedNodeIds.length > 0 && (
+            <div className="muted" style={{ marginTop: 4, marginBottom: 0 }}>
+              Isolated assets: {simulation.reduction.severedNodeIds.join(', ')}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="graph-legend" aria-label="Graph node legend">
         <span><i className="dot dot-cyan" /> Employee / Mailbox</span>
         <span><i className="dot dot-amber" /> Shared Drive</span>
         <span><i className="dot dot-red" /> KYC Vault</span>
+        <span><i className="dot dot-cut" /> Simulated Cut Edge</span>
       </div>
 
       <div className="svg-wrap">
@@ -58,14 +104,20 @@ export default function BlastGraph({ graph }) {
             const fromPos = positions.get(edge.from);
             const toPos = positions.get(edge.to);
             if (!fromPos || !toPos) return null;
+            const isCut = cutSet.has(`${edge.from}->${edge.to}`);
             return (
-              <g key={`${edge.from}-${edge.to}-${idx}`}>
+              <g
+                key={`${edge.from}-${edge.to}-${idx}`}
+                className="graph-edge-group"
+                onClick={() => onToggleEdgeCut?.(edge)}
+                style={{ cursor: onToggleEdgeCut ? 'pointer' : 'default' }}
+              >
                 <line
                   x1={fromPos.x}
                   y1={fromPos.y}
                   x2={toPos.x}
                   y2={toPos.y}
-                  className="graph-edge"
+                  className={`graph-edge ${isCut ? 'cut' : ''}`}
                 />
                 <text
                   x={(fromPos.x + toPos.x) / 2}
@@ -73,38 +125,67 @@ export default function BlastGraph({ graph }) {
                   className="edge-label"
                   textAnchor="middle"
                 >
-                  {edge.relation}
+                  {isCut ? `${edge.relation} [CUT]` : edge.relation}
                 </text>
               </g>
             );
           })}
 
-          {[...positions.entries()].map(([id, { x, y, item }]) => (
-            <g key={id} transform={`translate(${x}, ${y})`}>
-              <rect x="-78" y="-24" width="156" height="48" rx="8" className={`graph-node ${item.type}`} />
-              <text y="-3" textAnchor="middle" className="node-title">
-                {id.length > 20 ? `${id.slice(0, 18)}..` : id}
-              </text>
-              <text y="14" textAnchor="middle" className="node-meta">
-                {item.type} {item.recordsExposed ? `• ${item.recordsExposed} rec` : ''}
-              </text>
-            </g>
-          ))}
+          {[...positions.entries()].map(([id, { x, y, item }]) => {
+            const isSevered = severedSet.has(id);
+            return (
+              <g
+                key={id}
+                transform={`translate(${x}, ${y})`}
+                className={isSevered ? 'graph-node-group severed' : 'graph-node-group'}
+              >
+                <rect x="-78" y="-24" width="156" height="48" rx="8" className={`graph-node ${item.type}`} />
+                <text y="-3" textAnchor="middle" className="node-title">
+                  {id.length > 20 ? `${id.slice(0, 18)}..` : id}
+                </text>
+                <text y="14" textAnchor="middle" className="node-meta">
+                  {item.type} {item.recordsExposed ? `• ${item.recordsExposed} rec` : ''}
+                </text>
+              </g>
+            );
+          })}
         </svg>
       </div>
 
-      {(graph.nodes || []).length > 0 && (
+      {(graph.edges || []).length > 0 && (
         <ul className="paths-list">
-          {graph.nodes.map((n) => (
-            <li key={n.id}>
-              <span>
-                <b>Hop {n.hop}</b>: {n.shortestPath.join(' → ')}
-              </span>
-              <span className="muted">
-                sensitivity {n.sensitivity}/10 • {n.recordsExposed.toLocaleString()} records
-              </span>
-            </li>
-          ))}
+          {graph.edges.map((edge, idx) => {
+            const isCut = cutSet.has(`${edge.from}->${edge.to}`);
+            return (
+              <li key={`${edge.from}->${edge.to}-${idx}`}>
+                <span>
+                  <code>{edge.from}</code> → <code>{edge.to}</code> ({edge.relation} • {edge.recordsExposed.toLocaleString()} records)
+                </span>
+                <div className="actions">
+                  {onToggleEdgeCut && (
+                    <button
+                      type="button"
+                      className={isCut ? '' : 'secondary'}
+                      disabled={loading}
+                      onClick={() => onToggleEdgeCut(edge)}
+                    >
+                      {isCut ? 'Restore Edge' : 'Simulate Cut'}
+                    </button>
+                  )}
+                  {!graph.usingDefaultTopology && onRevokeEdge && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={loading}
+                      onClick={() => onRevokeEdge(edge)}
+                    >
+                      Revoke Edge
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

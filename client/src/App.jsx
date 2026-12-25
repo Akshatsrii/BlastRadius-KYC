@@ -8,12 +8,15 @@ import AuditPanel from './components/AuditPanel';
 import TelemetryPanel from './components/TelemetryPanel';
 import AgentPanel from './components/AgentPanel';
 import MfaPanel from './components/MfaPanel';
+import CompliancePanel from './components/CompliancePanel';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
   const [tab, setTab] = useState('exposure');
   const [rows, setRows] = useState([]);
   const [tasks, setTasks] = useState([]);
+  const [taskStatus, setTaskStatus] = useState('pending');
+  const [compliance, setCompliance] = useState(null);
   const [auditVerify, setAuditVerify] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditAlerts, setAuditAlerts] = useState(null);
@@ -21,6 +24,8 @@ export default function App() {
   const [metrics, setMetrics] = useState(null);
   const [cacheStatus, setCacheStatus] = useState('');
   const [selectedGraph, setSelectedGraph] = useState(null);
+  const [simulation, setSimulation] = useState(null);
+  const [cutEdges, setCutEdges] = useState([]);
   const [selectedHistory, setSelectedHistory] = useState(null);
   const [search, setSearch] = useState('');
 
@@ -34,10 +39,11 @@ export default function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  async function loadAdminData(token) {
-    const [riskRes, taskRes, verifyRes, logsRes, alertsRes, healthRes, metricsRes] = await Promise.all([
+  async function loadAdminData(token, statusFilter = taskStatus) {
+    const [riskRes, taskRes, compRes, verifyRes, logsRes, alertsRes, healthRes, metricsRes] = await Promise.all([
       apiRequest('/risk', token),
-      apiRequest('/tasks', token),
+      apiRequest(`/tasks?status=${encodeURIComponent(statusFilter)}`, token),
+      apiRequest('/compliance/posture', token),
       apiRequest('/audit/verify', token),
       apiRequest('/audit/logs?limit=20', token),
       apiRequest('/audit/alerts', token),
@@ -47,6 +53,7 @@ export default function App() {
     setRows(riskRes.data);
     setCacheStatus(riskRes.cacheHeader || '');
     setTasks(taskRes.data);
+    setCompliance(compRes.data);
     setAuditVerify(verifyRes.data);
     setAuditLogs(logsRes.data);
     setAuditAlerts(alertsRes.data);
@@ -92,11 +99,14 @@ export default function App() {
     setAuth(null);
     setRows([]);
     setTasks([]);
+    setCompliance(null);
     setAuditVerify(null);
     setAuditLogs([]);
     setAuditAlerts(null);
     setMetrics(null);
     setSelectedGraph(null);
+    setSimulation(null);
+    setCutEdges([]);
     setSelectedHistory(null);
     setDraftResult(null);
     setRagMatches([]);
@@ -107,6 +117,64 @@ export default function App() {
     runAction(async () => {
       const { data } = await apiRequest(`/blast-radius/${encodeURIComponent(employeeId)}`, auth.token);
       setSelectedGraph(data);
+      setSimulation(null);
+      setCutEdges([]);
+    });
+
+  const runSimulation = async (employeeId, nextCuts) => {
+    if (nextCuts.length === 0) {
+      setSimulation(null);
+      return;
+    }
+    const { data } = await apiRequest(`/blast-radius/${encodeURIComponent(employeeId)}/simulate`, auth.token, {
+      method: 'POST',
+      body: JSON.stringify({ cutEdges: nextCuts }),
+    });
+    setSimulation(data);
+  };
+
+  const handleToggleEdgeCut = (edge) =>
+    runAction(async () => {
+      if (!selectedGraph) return;
+      const key = `${edge.from}->${edge.to}`;
+      const exists = cutEdges.some((e) => `${e.from}->${e.to}` === key);
+      const nextCuts = exists
+        ? cutEdges.filter((e) => `${e.from}->${e.to}` !== key)
+        : [...cutEdges, { from: edge.from, to: edge.to }];
+      setCutEdges(nextCuts);
+      await runSimulation(selectedGraph.root, nextCuts);
+    });
+
+  const handleSimulateOptimal = () =>
+    runAction(async () => {
+      if (!selectedGraph) return;
+      const { data } = await apiRequest(`/blast-radius/${encodeURIComponent(selectedGraph.root)}/simulate`, auth.token, {
+        method: 'POST',
+        body: JSON.stringify({ cutEdges: [] }),
+      });
+      const best = data.rankedRecommendations?.[0];
+      if (!best) return;
+      const nextCuts = [{ from: best.from, to: best.to }];
+      setCutEdges(nextCuts);
+      await runSimulation(selectedGraph.root, nextCuts);
+    });
+
+  const handleClearSimulation = () => {
+    setCutEdges([]);
+    setSimulation(null);
+  };
+
+  const handleRevokeEdge = (edge) =>
+    runAction(async () => {
+      if (!selectedGraph) return;
+      await apiRequest('/graph/edges', auth.token, {
+        method: 'DELETE',
+        body: JSON.stringify({ from: edge.from, to: edge.to }),
+      });
+      const { data } = await apiRequest(`/blast-radius/${encodeURIComponent(selectedGraph.root)}`, auth.token);
+      setSelectedGraph(data);
+      setCutEdges([]);
+      setSimulation(null);
     });
 
   const handleInspectHistory = (employeeId) =>
@@ -142,6 +210,28 @@ export default function App() {
     runAction(async () => {
       await apiRequest(`/tasks/${taskId}/approve`, auth.token, { method: 'POST' });
       await loadAdminData(auth.token);
+    });
+
+  const handleCoApprove = (taskId) =>
+    runAction(async () => {
+      await apiRequest(`/tasks/${taskId}/co-approve`, auth.token, { method: 'POST' });
+      await loadAdminData(auth.token);
+    });
+
+  const handleReject = (taskId) =>
+    runAction(async () => {
+      await apiRequest(`/tasks/${taskId}/reject`, auth.token, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'False positive / risk accepted by Security Admin' }),
+      });
+      await loadAdminData(auth.token);
+    });
+
+  const handleStatusFilter = (nextStatus) =>
+    runAction(async () => {
+      setTaskStatus(nextStatus);
+      const { data } = await apiRequest(`/tasks?status=${encodeURIComponent(nextStatus)}`, auth.token);
+      setTasks(data);
     });
 
   const handleDraft = (taskId) =>
@@ -264,6 +354,12 @@ export default function App() {
           <strong className="kpi-value warn">{tasks.length}</strong>
         </div>
         <div className="kpi">
+          <span className="kpi-label">Compliance Posture</span>
+          <strong className={`kpi-value ${compliance?.grade === 'A' ? 'ok' : compliance?.grade === 'B' ? 'warn' : 'danger'}`}>
+            {compliance ? `${compliance.score}% (${compliance.grade})` : '—'}
+          </strong>
+        </div>
+        <div className="kpi">
           <span className="kpi-label">HMAC Audit Chain</span>
           <strong className={`kpi-value ${auditVerify?.firstBadIndex === -1 ? 'ok' : 'danger'}`}>
             {auditVerify
@@ -296,6 +392,13 @@ export default function App() {
           onClick={() => setTab('rag')}
         >
           Policy RAG
+        </button>
+        <button
+          type="button"
+          className={tab === 'compliance' ? 'tab active' : 'tab'}
+          onClick={() => setTab('compliance')}
+        >
+          Compliance Posture
         </button>
         <button
           type="button"
@@ -415,7 +518,16 @@ export default function App() {
 
           {selectedGraph && (
             <>
-              <BlastGraph graph={selectedGraph} />
+              <BlastGraph
+                graph={selectedGraph}
+                simulation={simulation}
+                cutEdges={cutEdges}
+                loading={loading}
+                onToggleEdgeCut={handleToggleEdgeCut}
+                onSimulateOptimal={handleSimulateOptimal}
+                onClearSimulation={handleClearSimulation}
+                onRevokeEdge={handleRevokeEdge}
+              />
               <form className="edge-form" onSubmit={handleAddEdge}>
                 <span>Add custom downstream access edge from <code>{selectedGraph.root}</code>:</span>
                 <input
@@ -441,12 +553,18 @@ export default function App() {
       {tab === 'tasks' && (
         <TasksPanel
           tasks={tasks}
+          taskStatus={taskStatus}
+          onStatusFilter={handleStatusFilter}
           draftResult={draftResult}
           loading={loading}
           onApprove={handleApprove}
+          onCoApprove={handleCoApprove}
+          onReject={handleReject}
           onDraft={handleDraft}
         />
       )}
+
+      {tab === 'compliance' && <CompliancePanel compliance={compliance} />}
 
       {tab === 'rag' && (
         <PolicyRagPanel
