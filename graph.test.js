@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { analyzeBlastRadius } = require('./graph');
+const { analyzeBlastRadius, simulateEdgeCuts, rankOptimalCuts } = require('./graph');
 
 test('BFS computes shortest paths, hop decay blast score, and avoids cycles', () => {
   const edges = [
@@ -27,4 +27,24 @@ test('falls back to default banking topology when custom edges are empty', () =>
   assert.strictEqual(result.maxHop, 3);
   assert.strictEqual(result.reachableCount, 3);
   assert.ok(result.totalRecordsExposed > 1000);
+});
+
+test('simulateEdgeCuts quantifies exact record reduction and ranks optimal cuts', () => {
+  const sim = simulateEdgeCuts('loan.officer', [], [
+    { from: 'mailbox:loan.officer', to: 'drive:branch-kyc-uploads' },
+  ]);
+  assert.strictEqual(sim.before.totalRecordsExposed, 5330);
+  assert.strictEqual(sim.after.totalRecordsExposed, 180);
+  assert.strictEqual(sim.reduction.recordsSaved, 5150);
+  assert.ok(sim.reduction.recordsSavedPct > 96);
+  assert.deepStrictEqual(sim.reduction.severedNodeIds, [
+    'drive:branch-kyc-uploads',
+    'vault:retail-aadhaar-pan',
+  ]);
+  assert.strictEqual(sim.rankedRecommendations.length, 3);
+  assert.strictEqual(sim.rankedRecommendations[0].from, 'loan.officer');
+
+  const topCuts = rankOptimalCuts('loan.officer', [], 4, 2);
+  assert.strictEqual(topCuts.length, 2);
+  assert.strictEqual(topCuts[0].recordsSaved, 5330);
 });

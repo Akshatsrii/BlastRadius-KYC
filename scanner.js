@@ -94,6 +94,22 @@ const detectors = [
     regex: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g,
   },
   {
+    type: 'UPI_ID',
+    weight: 5,
+    // Restrict strictly to major Indian UPI PSP handles so corporate email addresses are never flagged
+    regex: /\b[a-zA-Z0-9._-]{3,32}@(?:ok(?:sbi|axis|icici|hdfcbank)|ybl|ibl|axl|paytm|upi|apl|pingpay|icici|sbi|hdfcbank|kotak)\b/gi,
+  },
+  {
+    type: 'PASSPORT',
+    weight: 9,
+    // Context-guarded Indian Passport format (1 uppercase letter + 7 digits) to eliminate false positives
+    regex: /\b[A-PR-WYa-pr-wy][1-9]\d{6}\b/g,
+    valid: (_value, text, index) => {
+      const before = text.slice(Math.max(0, index - 32), index);
+      return /\bpassport\b/i.test(before);
+    },
+  },
+  {
     type: 'PASSWORD',
     weight: 15,
     // Require explicit connector after "pass" to avoid false positives like "boarding pass 4B" / "bus pass 2026"

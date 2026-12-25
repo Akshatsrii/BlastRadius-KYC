@@ -28,4 +28,7 @@ External language models used for drafting polite employee remediation reminders
 API tokens, cloud access keys (`AKIA...`), and high-entropy service credentials (`sk-...`, `ghp_...`) exposed in mailboxes grant automated programmatic access. Remediation requires immediate key revocation in the provider console, secret rotation via a vault, and email deletion before rescan verification.
 
 ## [POL-10] Payment Cards (PCI-DSS) and Banking Contact Hygiene
-Unmasked payment card numbers (13–19 digit Luhn-validated PANs), customer mobile numbers, and bank IFSC routing details must never sit in plaintext mailbox threads. Card numbers require immediate deletion and payment-gateway tokenization, while customer contact/IFSC details must reside strictly inside the core CRM rather than email attachments.
+Unmasked payment card numbers (13–19 digit Luhn-validated PANs), customer mobile numbers, UPI handles (`@okaxis`, `@ybl`), and bank IFSC routing details must never sit in plaintext mailbox threads. Card numbers require immediate deletion and payment-gateway tokenization (PCI-DSS v4.0 Req. 3.5), while customer contact/UPI/IFSC details must reside strictly inside the core CRM rather than email attachments.
+
+## [POL-11] Passport KYC Identifiers and DPDP Act 2023 Safeguards
+Indian passport numbers and cross-border KYC documents captured during customer onboarding fall under the Digital Personal Data Protection (DPDP) Act 2023 Section 8(5) reasonable security safeguards and RBI KYC Master Direction. Unencrypted passport identifiers in employee mailboxes must be moved to the encrypted KYC vault, redacted from email threads, and verified by a dual-control security review within 24 hours.

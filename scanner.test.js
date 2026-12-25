@@ -34,3 +34,9 @@ test('Luhn-validated payment card, IFSC, aur Indian phone pakadta hai', () => {
   assert.deepStrictEqual(types('Call +91 9876543210'), ['PHONE']);
   assert.deepStrictEqual(types('Order 9876543210'), []);
 });
+test('UPI ID aur context-guarded Indian Passport pakadta hai', () => {
+  assert.deepStrictEqual(types('Pay to rahul.sharma@okaxis'), ['UPI_ID']);
+  assert.deepStrictEqual(types('Contact loan@bank.com'), []);
+  assert.deepStrictEqual(types('Passport A1234567 verified'), ['PASSPORT']);
+  assert.deepStrictEqual(types('Booking ref A1234567'), []);
+});

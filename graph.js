@@ -107,4 +107,106 @@ function analyzeBlastRadius(rootId, edges, maxDepth = 4) {
   };
 }
 
-module.exports = { analyzeBlastRadius, defaultEdgesFor, buildAdjacencyList };
+function edgeKey(edge) {
+  return `${String(edge.from || '').trim()}->${String(edge.to || '').trim()}`;
+}
+
+/**
+ * Rank single-edge cuts by customer records saved and blast score reduction.
+ */
+function rankOptimalCuts(rootId, edges, maxDepth = 4, topK = 3) {
+  const baseline = analyzeBlastRadius(rootId, edges, maxDepth);
+  const activeEdges = edges && edges.length > 0 ? edges : defaultEdgesFor(rootId);
+  const candidates = [];
+
+  for (const edge of baseline.edges) {
+    const cutKey = edgeKey(edge);
+    const remaining = activeEdges.filter((e) => edgeKey(e) !== cutKey);
+    const after = analyzeBlastRadius(rootId, remaining, maxDepth);
+    const recordsSaved = Math.max(0, baseline.totalRecordsExposed - after.totalRecordsExposed);
+    const blastScoreSaved = Math.max(0, baseline.blastScore - after.blastScore);
+    const recordsSavedPct =
+      baseline.totalRecordsExposed > 0
+        ? Number(((recordsSaved / baseline.totalRecordsExposed) * 100).toFixed(1))
+        : 0;
+
+    candidates.push({
+      from: edge.from,
+      to: edge.to,
+      relation: edge.relation,
+      recordsSaved,
+      recordsSavedPct,
+      blastScoreSaved,
+      remainingRecords: after.totalRecordsExposed,
+    });
+  }
+
+  return candidates
+    .sort((a, b) => b.recordsSaved - a.recordsSaved || b.blastScoreSaved - a.blastScoreSaved)
+    .slice(0, topK);
+}
+
+/**
+ * What-If simulator: compute exact before/after Blast Radius metrics when removing cutEdges.
+ */
+function simulateEdgeCuts(rootId, edges, cutEdges = [], maxDepth = 4) {
+  const activeEdges = edges && edges.length > 0 ? edges : defaultEdgesFor(rootId);
+  const before = analyzeBlastRadius(rootId, activeEdges, maxDepth);
+  const cutSet = new Set((Array.isArray(cutEdges) ? cutEdges : []).map(edgeKey));
+
+  // If all edges are cut, pass a sentinel non-matching edge so defaultEdgesFor fallback does not re-populate
+  const remaining = activeEdges.filter((e) => !cutSet.has(edgeKey(e)));
+  const effectiveRemaining =
+    remaining.length > 0
+      ? remaining
+      : [{ from: '__isolated__', to: '__none__', toType: 'shared_drive', relation: 'none', sensitivity: 0, recordsExposed: 0 }];
+
+  const after = analyzeBlastRadius(rootId, effectiveRemaining, maxDepth);
+  const afterNodeIds = new Set(after.nodes.map((n) => n.id));
+  const severedNodeIds = before.nodes.filter((n) => !afterNodeIds.has(n.id)).map((n) => n.id);
+
+  const recordsSaved = Math.max(0, before.totalRecordsExposed - after.totalRecordsExposed);
+  const blastScoreSaved = Math.max(0, before.blastScore - after.blastScore);
+  const recordsSavedPct =
+    before.totalRecordsExposed > 0
+      ? Number(((recordsSaved / before.totalRecordsExposed) * 100).toFixed(1))
+      : 0;
+  const blastScoreSavedPct =
+    before.blastScore > 0 ? Number(((blastScoreSaved / before.blastScore) * 100).toFixed(1)) : 0;
+
+  return {
+    root: rootId,
+    usingDefaultTopology: before.usingDefaultTopology,
+    cutEdges: (Array.isArray(cutEdges) ? cutEdges : []).map((e) => ({ from: e.from, to: e.to })),
+    before: {
+      reachableCount: before.reachableCount,
+      totalRecordsExposed: before.totalRecordsExposed,
+      blastScore: before.blastScore,
+      maxHop: before.maxHop,
+    },
+    after: {
+      reachableCount: after.reachableCount,
+      totalRecordsExposed: after.totalRecordsExposed,
+      blastScore: after.blastScore,
+      maxHop: after.maxHop,
+      nodes: after.nodes,
+      edges: remaining.length > 0 ? after.edges : [],
+    },
+    reduction: {
+      recordsSaved,
+      recordsSavedPct,
+      blastScoreSaved,
+      blastScoreSavedPct,
+      severedNodeIds,
+    },
+    rankedRecommendations: rankOptimalCuts(rootId, activeEdges, maxDepth, 3),
+  };
+}
+
+module.exports = {
+  analyzeBlastRadius,
+  defaultEdgesFor,
+  buildAdjacencyList,
+  simulateEdgeCuts,
+  rankOptimalCuts,
+};

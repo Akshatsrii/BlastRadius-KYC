@@ -8,6 +8,23 @@ const STOPWORDS = new Set([
   'via', 'was', 'when', 'where', 'which', 'with',
 ]);
 
+const SYNONYMS = {
+  aadhar: 'aadhaar',
+  uidai: 'aadhaar',
+  uid: 'aadhaar',
+  apikey: 'api',
+  secret: 'credential',
+  token: 'credential',
+  pwd: 'password',
+  passwd: 'password',
+  credit: 'card',
+  debit: 'card',
+  pcidss: 'card',
+  upi: 'payment',
+  dpdp: 'safeguard',
+  rbi: 'kyc',
+};
+
 function tokenize(text) {
   return String(text || '')
     .toLowerCase()
@@ -15,7 +32,20 @@ function tokenize(text) {
     .trim()
     .split(/\s+/)
     .filter((t) => t.length > 1 && !STOPWORDS.has(t))
-    .map((t) => t.replace(/(ing|ed|es|s)$/, (m) => (t.length > 4 ? '' : m)));
+    .map((t) => {
+      const normalized = t.replace(/(ing|ed|es|s)$/, (m) => (t.length > 4 ? '' : m));
+      return SYNONYMS[normalized] || SYNONYMS[t] || normalized;
+    });
+}
+
+function expandQueryTokens(qTokens) {
+  const expanded = [...qTokens];
+  for (const tok of qTokens) {
+    if (SYNONYMS[tok] && !expanded.includes(SYNONYMS[tok])) {
+      expanded.push(SYNONYMS[tok]);
+    }
+  }
+  return expanded;
 }
 
 function loadPolicyChunks(policyPath = path.join(__dirname, 'policies', 'kyc-retention.md')) {
@@ -71,7 +101,7 @@ class PolicyRag {
   }
 
   retrieve(query, topK = 3) {
-    const qTokens = tokenize(query);
+    const qTokens = expandQueryTokens(tokenize(query));
     if (qTokens.length === 0 || this.chunks.length === 0) return [];
 
     const qTf = new Map();
@@ -119,16 +149,27 @@ class PolicyRag {
     const maxBm25 = Math.max(...rawScores.map((r) => r.bm25), 1e-9);
     const maxCos = Math.max(...rawScores.map((r) => r.cosine), 1e-9);
 
+    // Compute Reciprocal Rank Fusion (RRF, k=60) ranks across BM25 and Cosine lists
+    const bm25Order = [...rawScores].sort((a, b2) => b2.bm25 - a.bm25);
+    const cosOrder = [...rawScores].sort((a, b2) => b2.cosine - a.cosine);
+    const bm25Rank = new Map(bm25Order.map((r, i) => [r.idx, i + 1]));
+    const cosRank = new Map(cosOrder.map((r, i) => [r.idx, i + 1]));
+    const rrfK = 60;
+    const maxRrf = 2 / (rrfK + 1);
+
     return rawScores
       .map(({ idx, bm25, cosine }) => {
-        const score = 0.65 * (bm25 / maxBm25) + 0.35 * (cosine / maxCos);
+        const rrfRaw = 1 / (rrfK + bm25Rank.get(idx)) + 1 / (rrfK + cosRank.get(idx));
+        const rrfNorm = rrfRaw / maxRrf;
+        const blended = 0.55 * (bm25 / maxBm25) + 0.30 * (cosine / maxCos) + 0.15 * rrfNorm;
         const chunk = this.chunks[idx];
         return {
           id: chunk.id,
           title: chunk.title,
-          score: Number(score.toFixed(3)),
+          score: Number(blended.toFixed(3)),
           bm25: Number(bm25.toFixed(3)),
           cosine: Number(cosine.toFixed(3)),
+          rrf: Number(rrfNorm.toFixed(3)),
           content: chunk.content,
         };
       })
