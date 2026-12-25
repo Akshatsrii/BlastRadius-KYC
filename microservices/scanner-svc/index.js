@@ -8,11 +8,13 @@ const { scanImageBuffer } = require('../../ocr');
 const { LruCache } = require('../../cache');
 const { JobQueue } = require('../../queue');
 const { createScanService } = require('../../services/scanService');
+const { computeCompliancePosture } = require('../../compliance');
 const Scan = require('../../models/Scan');
 const Task = require('../../models/Task');
 const VaultToken = require('../../models/VaultToken');
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const VALID_STATUSES = new Set(['pending', 'approved', 'verified', 'rejected']);
 
 function isSupportedImageMagic(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return false;
@@ -192,9 +194,14 @@ function createScannerServiceApp({
     }
   });
 
-  app.get('/internal/tasks', guard, async (_req, res) => {
+  app.get('/internal/tasks', guard, async (req, res) => {
     try {
-      return res.json(await Task.find({ status: 'pending' }).sort({ createdAt: -1 }).lean());
+      const requested = String(req.query.status || 'pending').trim().toLowerCase();
+      const filter =
+        requested === 'all'
+          ? {}
+          : { status: VALID_STATUSES.has(requested) ? requested : 'pending' };
+      return res.json(await Task.find(filter).sort({ createdAt: -1 }).lean());
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -211,6 +218,56 @@ function createScannerServiceApp({
       );
       if (!task) return res.status(404).json({ error: 'pending task nahi mila' });
       return res.json(task);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/tasks/:id/co-approve', guard, async (req, res) => {
+    try {
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      const coApprover = String(req.body?.approvedBy || 'admin');
+      const existing = await Task.findById(req.params.id);
+      if (!existing || existing.status !== 'approved') {
+        return res.status(404).json({ error: 'approved task nahi mila' });
+      }
+      if (existing.approvedBy && existing.approvedBy === coApprover) {
+        return res.status(409).json({ error: '4-eyes policy: second approver must be a different admin' });
+      }
+      existing.secondApprovedBy = coApprover;
+      await existing.save();
+      return res.json(existing);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/tasks/:id/reject', guard, async (req, res) => {
+    try {
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      const reason = String(req.body?.reason || 'Marked as false positive').slice(0, 240);
+      const approvedBy = String(req.body?.approvedBy || 'admin');
+      const task = await Task.findOneAndUpdate(
+        { _id: req.params.id, status: { $in: ['pending', 'approved'] } },
+        { status: 'rejected', rejectionReason: reason, approvedBy },
+        { returnDocument: 'after' }
+      );
+      if (!task) return res.status(404).json({ error: 'active task nahi mila' });
+      return res.json(task);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/internal/compliance/posture', guard, async (req, res) => {
+    try {
+      const latestScans = await Scan.aggregate([
+        { $sort: { createdAt: -1 } },
+        { $group: { _id: '$employeeId', risk: { $first: '$risk' }, findings: { $first: '$findings' } } },
+      ]);
+      const tasks = await Task.find().select('status slaDueAt type').lean();
+      const chainIntact = req.query.chainIntact !== 'false';
+      return res.json(computeCompliancePosture({ latestScans, tasks, chainIntact }));
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

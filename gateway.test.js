@@ -36,7 +36,10 @@ test('Banking API Gateway orchestrates 3 zero-trust microservices and trips circ
   }));
   t.mock.method(Task, 'updateMany', async () => ({}));
   t.mock.method(Task, 'bulkWrite', async () => ({}));
-  t.mock.method(Task, 'find', () => ({ sort: () => ({ lean: async () => [] }) }));
+  t.mock.method(Task, 'find', () => ({
+    sort: () => ({ lean: async () => [] }),
+    select: () => ({ lean: async () => [] }),
+  }));
   t.mock.method(VaultToken, 'bulkWrite', async () => ({}));
   t.mock.method(AccessEdge, 'find', () => ({ lean: async () => [] }));
 
@@ -90,6 +93,21 @@ test('Banking API Gateway orchestrates 3 zero-trust microservices and trips circ
   const auditData = await auditRes.json();
   assert.ok(auditData.entries >= 2);
   assert.strictEqual(auditData.firstBadIndex, -1);
+
+  // 3b. Gateway -> scanner-svc compliance posture & ai-rag-svc simulation
+  const compRes = await fetch(`${gwBase}/compliance/posture`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.strictEqual(compRes.status, 200);
+  assert.ok(typeof (await compRes.json()).score === 'number');
+
+  const simRes = await fetch(`${gwBase}/blast-radius/emp-gw/simulate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ cutEdges: [{ from: 'mailbox:emp-gw', to: 'drive:branch-kyc-uploads' }] }),
+  });
+  assert.strictEqual(simRes.status, 200);
+  assert.strictEqual((await simRes.json()).reduction.recordsSaved, 5150);
 
   // 4. Close ai-rag-svc -> CircuitBreaker opens after 3 failures and returns 503 fast
   await new Promise((resolve) => aiSrv.close(resolve));

@@ -138,7 +138,7 @@ function createGatewayApp({
   app.get('/jobs/:id', allow('scanner', 'admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/jobs/${encodeURIComponent(req.params.id)}`));
   app.get('/risk', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', () => '/internal/risk'));
   app.get('/risk/:employeeId/history', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/risk/${encodeURIComponent(req.params.employeeId)}/history`));
-  app.get('/tasks', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', () => '/internal/tasks'));
+  app.get('/tasks', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/tasks?status=${encodeURIComponent(req.query.status || 'pending')}`));
   app.post(
     '/tasks/:id/approve',
     allow('admin'),
@@ -146,12 +146,44 @@ function createGatewayApp({
       approvedBy: req.user.username,
     }))
   );
+  app.post(
+    '/tasks/:id/co-approve',
+    allow('admin'),
+    proxyHandler('scanner', scannerUrl, 'POST', (req) => `/internal/tasks/${encodeURIComponent(req.params.id)}/co-approve`, (req) => ({
+      approvedBy: req.user.username,
+    }))
+  );
+  app.post(
+    '/tasks/:id/reject',
+    allow('admin'),
+    proxyHandler('scanner', scannerUrl, 'POST', (req) => `/internal/tasks/${encodeURIComponent(req.params.id)}/reject`, (req) => ({
+      approvedBy: req.user.username,
+      reason: req.body?.reason,
+    }))
+  );
+  app.get('/compliance/posture', allow('admin'), async (_req, res) => {
+    try {
+      let chainIntact = true;
+      try {
+        const auditOut = await forward(breakers.audit, auditUrl, 'GET', '/internal/audit/verify');
+        chainIntact = auditOut.payload?.firstBadIndex === -1;
+      } catch {
+        chainIntact = false;
+      }
+      const out = await forward(breakers.scanner, scannerUrl, 'GET', `/internal/compliance/posture?chainIntact=${chainIntact}`);
+      return res.status(out.status).json(out.payload);
+    } catch (err) {
+      return res.status(err.status || 503).json({ error: err.message });
+    }
+  });
   app.get('/vault/:employeeId', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/vault/${encodeURIComponent(req.params.employeeId)}`));
 
   // AI & RAG Service routes
   app.post('/rag/query', allow('admin', 'scanner'), proxyHandler('aiRag', aiRagUrl, 'POST', () => '/internal/rag/query'));
   app.get('/blast-radius/:employeeId', allow('admin'), proxyHandler('aiRag', aiRagUrl, 'GET', (req) => `/internal/blast-radius/${encodeURIComponent(req.params.employeeId)}`));
+  app.post('/blast-radius/:employeeId/simulate', allow('admin'), proxyHandler('aiRag', aiRagUrl, 'POST', (req) => `/internal/blast-radius/${encodeURIComponent(req.params.employeeId)}/simulate`));
   app.post('/graph/edges', allow('admin'), proxyHandler('aiRag', aiRagUrl, 'POST', () => '/internal/graph/edges'));
+  app.delete('/graph/edges', allow('admin'), proxyHandler('aiRag', aiRagUrl, 'DELETE', () => '/internal/graph/edges'));
   app.post('/tasks/:id/draft', allow('admin'), expensiveLimiter, proxyHandler('aiRag', aiRagUrl, 'POST', (req) => `/internal/tasks/${encodeURIComponent(req.params.id)}/draft`));
   app.post('/agent/triage', allow('admin'), expensiveLimiter, proxyHandler('aiRag', aiRagUrl, 'POST', () => '/internal/agent/triage'));
 

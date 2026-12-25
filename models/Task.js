@@ -5,12 +5,21 @@ const taskSchema = new mongoose.Schema(
     employeeId: { type: String, required: true, index: true },
     type: { type: String, required: true },
     action: { type: String, required: true },
+    severity: {
+      type: String,
+      enum: ['critical', 'high', 'medium'],
+      default: 'high',
+    },
+    dualControlRequired: { type: Boolean, default: false },
+    slaDueAt: Date,
     status: {
       type: String,
-      enum: ['pending', 'approved', 'verified'],
+      enum: ['pending', 'approved', 'verified', 'rejected'],
       default: 'pending',
     },
     approvedBy: String,
+    secondApprovedBy: String,
+    rejectionReason: String,
   },
   { timestamps: true }
 );

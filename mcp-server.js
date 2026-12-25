@@ -5,7 +5,7 @@ const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { scan } = require('./scanner');
 const { PolicyRag } = require('./rag');
-const { analyzeBlastRadius } = require('./graph');
+const { analyzeBlastRadius, simulateEdgeCuts } = require('./graph');
 const { verify } = require('./audit');
 const { runTriageAgent } = require('./agent');
 const Scan = require('./models/Scan');
@@ -50,6 +50,17 @@ function createMcpTools({
         edges = [];
       }
       return jsonResult(analyzeBlastRadius(employeeId, edges));
+    },
+
+    simulate_blast_cut: async ({ employeeId, cutEdges = [] }) => {
+      let edges = [];
+      try {
+        await ensureDb();
+        edges = await AccessEdge.find().lean();
+      } catch {
+        edges = [];
+      }
+      return jsonResult(simulateEdgeCuts(employeeId, edges, cutEdges));
     },
 
     get_risk_ranking: async () => {
@@ -160,6 +171,26 @@ function buildMcpServer(options = {}) {
       },
     },
     tools.run_triage_agent
+  );
+
+  server.registerTool(
+    'simulate_blast_cut',
+    {
+      title: 'Simulate What-If Blast Radius Edge Cut',
+      description: 'Simulate removing one or more access graph edges and quantify exposed customer records saved.',
+      inputSchema: {
+        employeeId: z.string().min(1),
+        cutEdges: z
+          .array(
+            z.object({
+              from: z.string().min(1),
+              to: z.string().min(1),
+            })
+          )
+          .optional(),
+      },
+    },
+    tools.simulate_blast_cut
   );
 
   return server;

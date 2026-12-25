@@ -3,7 +3,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { verifyServiceAuth } = require('../../packages/shared/serviceAuth');
 const { PolicyRag } = require('../../rag');
-const { analyzeBlastRadius } = require('../../graph');
+const { analyzeBlastRadius, simulateEdgeCuts } = require('../../graph');
 const draftReminder = require('../../assist');
 const { runTriageAgent } = require('../../agent');
 const Scan = require('../../models/Scan');
@@ -92,6 +92,43 @@ function createAiRagServiceApp({
         { upsert: true, returnDocument: 'after' }
       );
       return res.json(edge);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/internal/blast-radius/:employeeId/simulate', guard, async (req, res) => {
+    try {
+      const employeeId = req.params.employeeId.trim();
+      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      const { cutEdges } = req.body || {};
+      if (!Array.isArray(cutEdges) || cutEdges.length > 20) {
+        return res.status(400).json({ error: 'cutEdges array (<=20) chahiye' });
+      }
+      const cleanCuts = cutEdges
+        .filter((e) => e && typeof e.from === 'string' && typeof e.to === 'string')
+        .map((e) => ({ from: e.from.trim(), to: e.to.trim() }));
+      const edges = await AccessEdge.find().lean();
+      return res.json(simulateEdgeCuts(employeeId, edges, cleanCuts));
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete('/internal/graph/edges', guard, async (req, res) => {
+    try {
+      const { from, to } = req.body || {};
+      if (
+        typeof from !== 'string' ||
+        typeof to !== 'string' ||
+        !NODE_ID_RE.test(from.trim()) ||
+        !NODE_ID_RE.test(to.trim())
+      ) {
+        return res.status(400).json({ error: 'Valid from aur to node IDs chahiye' });
+      }
+      const deleted = await AccessEdge.findOneAndDelete({ from: from.trim(), to: to.trim() });
+      if (!deleted) return res.status(404).json({ error: 'custom edge nahi mila' });
+      return res.json({ deleted: true, from: deleted.from, to: deleted.to });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

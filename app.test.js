@@ -259,4 +259,66 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   assert.strictEqual(hist.delta, 22);
   assert.strictEqual(hist.spike, true);
   assert.strictEqual(hist.history.length, 2);
+
+  // What-If blast cut simulation, edge delete, compliance posture, 4-eyes co-approve & reject
+  const simRes = await call('/blast-radius/emp-1/simulate', 'admin', {
+    cutEdges: [{ from: 'mailbox:emp-1', to: 'drive:branch-kyc-uploads' }],
+  });
+  assert.strictEqual(simRes.status, 200);
+  const simData = await simRes.json();
+  assert.strictEqual(simData.reduction.recordsSaved, 5150);
+
+  t.mock.method(AccessEdge, 'findOneAndDelete', async () => null);
+  assert.strictEqual(
+    (await call('/graph/edges', 'admin', { from: 'a', to: 'b' }, 'DELETE')).status,
+    404
+  );
+
+  t.mock.method(Audit, 'find', () => ({
+    sort: () => ({ lean: async () => [] }),
+  }));
+  t.mock.method(Task, 'find', () => ({
+    select: () => ({ lean: async () => [{ status: 'pending', slaDueAt: new Date(Date.now() + 3600_000) }] }),
+  }));
+  const compRes = await call('/compliance/posture', 'admin');
+  assert.strictEqual(compRes.status, 200);
+  const compData = await compRes.json();
+  assert.ok(typeof compData.score === 'number');
+  assert.strictEqual(compData.affectedEmployees, 1);
+
+  // 4-eyes co-approval rejects same admin (409) and allows distinct admin (200)
+  let savedSecond = null;
+  t.mock.method(Task, 'findById', async (id) =>
+    id === taskId
+      ? {
+          _id: taskId,
+          status: 'approved',
+          approvedBy: 'admin1',
+          secondApprovedBy: null,
+          save: async function save() {
+            savedSecond = this.secondApprovedBy;
+          },
+        }
+      : null
+  );
+  assert.strictEqual((await call(`/tasks/${taskId}/co-approve`, 'admin', null, 'POST')).status, 409);
+
+  const admin2Res = await fetch(`http://127.0.0.1:${server.address().port}/tasks/${taskId}/co-approve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${jwt.sign({ username: 'admin2', role: 'admin' }, secret)}`,
+    },
+  });
+  assert.strictEqual(admin2Res.status, 200);
+  assert.strictEqual(savedSecond, 'admin2');
+
+  t.mock.method(Task, 'findOneAndUpdate', async () => ({
+    _id: taskId,
+    status: 'rejected',
+    rejectionReason: 'False positive',
+  }));
+  const rejectRes = await call(`/tasks/${taskId}/reject`, 'admin', { reason: 'False positive' });
+  assert.strictEqual(rejectRes.status, 200);
+  assert.strictEqual((await rejectRes.json()).status, 'rejected');
 });

@@ -36,4 +36,14 @@ test('MCP query_security_policy and get_blast_radius return grounded JSON', asyn
   const server = buildMcpServer({ auditKey: 'a'.repeat(32) });
   assert.ok(server);
   assert.strictEqual(typeof tools.run_triage_agent, 'function');
+
+  const simRes = JSON.parse(
+    (
+      await tools.simulate_blast_cut({
+        employeeId: 'emp-9',
+        cutEdges: [{ from: 'mailbox:emp-9', to: 'drive:branch-kyc-uploads' }],
+      })
+    ).content[0].text
+  );
+  assert.strictEqual(simRes.reduction.recordsSaved, 5150);
 });

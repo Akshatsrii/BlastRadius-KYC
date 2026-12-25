@@ -1,14 +1,20 @@
 const express = require('express');
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const VALID_STATUSES = new Set(['pending', 'approved', 'verified', 'rejected']);
 
 function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   const router = express.Router();
   const applyExpensiveLimit = expensiveLimiter ? [expensiveLimiter] : [];
 
-  router.get('/tasks', allow('admin'), async (_req, res) => {
+  router.get('/tasks', allow('admin'), async (req, res) => {
     try {
-      const list = await Task.find({ status: 'pending' }).sort({ createdAt: -1 }).lean();
+      const requested = String(req.query.status || 'pending').trim().toLowerCase();
+      const filter =
+        requested === 'all'
+          ? {}
+          : { status: VALID_STATUSES.has(requested) ? requested : 'pending' };
+      const list = await Task.find(filter).sort({ createdAt: -1 }).lean();
       return res.json(list);
     } catch (err) {
       console.error('Tasks fetch error:', err.message);
@@ -32,6 +38,49 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
       return res.json(task);
     } catch (err) {
       console.error('Task approve error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // 4-Eyes (Dual-Control) co-approval: requires a distinct second admin
+  router.post('/tasks/:id/co-approve', allow('admin'), async (req, res) => {
+    try {
+      if (!OBJECT_ID_RE.test(req.params.id)) {
+        return res.status(400).json({ error: 'galat id' });
+      }
+      const existing = await Task.findById(req.params.id);
+      if (!existing || existing.status !== 'approved') {
+        return res.status(404).json({ error: 'approved task nahi mila' });
+      }
+      if (existing.approvedBy && existing.approvedBy === req.user.username) {
+        return res.status(409).json({ error: '4-eyes policy: second approver must be a different admin' });
+      }
+      existing.secondApprovedBy = req.user.username;
+      await existing.save();
+      return res.json(existing);
+    } catch (err) {
+      console.error('Task co-approve error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  router.post('/tasks/:id/reject', allow('admin'), async (req, res) => {
+    try {
+      if (!OBJECT_ID_RE.test(req.params.id)) {
+        return res.status(400).json({ error: 'galat id' });
+      }
+      const reason = String(req.body?.reason || 'Marked as false positive / risk accepted').slice(0, 240);
+      const task = await Task.findOneAndUpdate(
+        { _id: req.params.id, status: { $in: ['pending', 'approved'] } },
+        { status: 'rejected', rejectionReason: reason, approvedBy: req.user.username },
+        { returnDocument: 'after' }
+      );
+      if (!task) {
+        return res.status(404).json({ error: 'active task nahi mila' });
+      }
+      return res.json(task);
+    } catch (err) {
+      console.error('Task reject error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });

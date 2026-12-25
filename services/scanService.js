@@ -18,11 +18,19 @@ function createScanService({ Scan, Task, riskCache }) {
 
     const fixList = fixes(findings);
     if (fixList.length > 0) {
+      const now = Date.now();
       await Task.bulkWrite(
         fixList.map((fix) => ({
           updateOne: {
             filter: { employeeId, type: fix.type, status: 'pending' },
-            update: { $setOnInsert: { action: fix.action } },
+            update: {
+              $setOnInsert: {
+                action: fix.action,
+                severity: fix.severity || 'high',
+                dualControlRequired: Boolean(fix.dualControlRequired),
+                slaDueAt: new Date(now + (fix.slaHours || 24) * 3600_000),
+              },
+            },
             upsert: true,
           },
         }))
