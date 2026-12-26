@@ -10,6 +10,8 @@ export default defineConfig({
       '/login': target,
       '/logout': target,
       '/mfa': target,
+      '/session': target,
+      '/password': target,
       '/vault': target,
       '/scan': target,
       '/jobs': target,

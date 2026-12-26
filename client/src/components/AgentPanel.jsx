@@ -72,6 +72,21 @@ export default function AgentPanel({ token, employees }) {
             </div>
           )}
 
+          {((report.mitreTechniques || []).length > 0 || (report.complianceControls || []).length > 0) && (
+            <div className="blast-kpis">
+              {(report.mitreTechniques || []).map((t) => (
+                <span key={t.id} className="pill warn">
+                  MITRE <code>{t.id}</code>: {t.name}
+                </span>
+              ))}
+              {(report.complianceControls || []).map((c) => (
+                <span key={c.controlId} className="pill danger">
+                  <code>{c.controlId}</code> ({c.framework})
+                </span>
+              ))}
+            </div>
+          )}
+
           <div className="agent-steps">
             <b>Tool Execution Trace ({report.steps.length} steps)</b>
             <ul className="paths-list">

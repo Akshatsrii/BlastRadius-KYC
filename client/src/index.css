@@ -1,8 +1,9 @@
 :root {
   color-scheme: light dark;
-  --line: #8884;
-  --surface: #8881;
+  --line: #94a3b833;
+  --surface: #64748b12;
   --accent: #2563eb;
+  --accent-glow: #3b82f644;
   --muted: #64748b;
 }
 
@@ -12,8 +13,10 @@
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
   line-height: 1.5;
+  background-image: radial-gradient(circle at 12% 8%, #2563eb14 0%, transparent 40%),
+    radial-gradient(circle at 88% 4%, #0ea5e910 0%, transparent 35%);
 }
 
 main {
@@ -97,14 +100,17 @@ label {
 
 button {
   border: 0;
-  background: var(--accent);
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
   color: #fff;
   cursor: pointer;
   white-space: nowrap;
+  font-weight: 500;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
 
 button:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
+  box-shadow: 0 4px 14px var(--accent-glow);
 }
 
 button:disabled {
@@ -140,12 +146,18 @@ button.secondary {
 }
 
 .kpi {
-  padding: 14px 16px;
+  padding: 15px 17px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
+  backdrop-filter: blur(8px);
   display: grid;
   gap: 4px;
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+
+.kpi:hover {
+  border-color: #3b82f666;
 }
 
 .kpi-label {

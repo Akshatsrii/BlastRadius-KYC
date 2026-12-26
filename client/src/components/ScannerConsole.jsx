@@ -3,8 +3,10 @@ import { apiRequest } from '../api';
 
 export default function ScannerConsole({ auth, onLogout }) {
   const [scanEmpId, setScanEmpId] = useState('emp-demo');
-  const [scanMails, setScanMails] = useState('PAN ABCDE1234F\npassword: Test@123');
+  const [scanMails, setScanMails] = useState('PAN ABCDE1234F\npassword: Test@123\nUPI rahul@okaxis');
   const [scanOutput, setScanOutput] = useState(null);
+  const [redactOutput, setRedactOutput] = useState(null);
+  const [copiedRedact, setCopiedRedact] = useState(false);
   const [asyncJob, setAsyncJob] = useState(null);
   const [ocrOutput, setOcrOutput] = useState(null);
   const [error, setError] = useState('');
@@ -32,6 +34,24 @@ export default function ScannerConsole({ auth, onLogout }) {
       });
       setScanOutput(data);
     });
+  };
+
+  const handleRedactPreview = () =>
+    runAction(async () => {
+      const mails = scanMails.split('\n').filter((line) => line.trim().length > 0);
+      const { data } = await apiRequest('/scan/redact', auth.token, {
+        method: 'POST',
+        body: JSON.stringify({ mails }),
+      });
+      setRedactOutput(data);
+      setCopiedRedact(false);
+    });
+
+  const handleCopyRedacted = async () => {
+    if (!redactOutput?.redactedMails?.length || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(redactOutput.redactedMails.join('\n'));
+    setCopiedRedact(true);
+    setTimeout(() => setCopiedRedact(false), 1500);
   };
 
   const handleAsyncScan = () =>
@@ -74,6 +94,7 @@ export default function ScannerConsole({ auth, onLogout }) {
     <main className="dashboard">
       <header className="dash-header">
         <div>
+          <div className="brand-badge">Zero-PII Scanner Node</div>
           <h1>Scanner Ingestion Console</h1>
           <p className="subtitle">
             Signed in as <code>{auth.username}</code> • Raw PII is discarded immediately after classification
@@ -86,7 +107,7 @@ export default function ScannerConsole({ auth, onLogout }) {
 
       <section className="panel-grid">
         <form className="panel" onSubmit={handleSyncScan}>
-          <h2>Mailbox Text Scan</h2>
+          <h2>Mailbox Text Scan &amp; Safe Redactor</h2>
           <label>
             Employee ID
             <input value={scanEmpId} onChange={(e) => setScanEmpId(e.target.value)} required />
@@ -104,11 +125,27 @@ export default function ScannerConsole({ auth, onLogout }) {
             <button type="button" className="secondary" disabled={loading} onClick={handleAsyncScan}>
               Queue Async Job
             </button>
+            <button type="button" className="secondary" disabled={loading} onClick={handleRedactPreview}>
+              Safe Redact (Zero-Store)
+            </button>
           </div>
           {scanOutput && (
             <div className="result-box">
               <b>Sync Result:</b> Risk <code>{scanOutput.risk}</code> • Findings:{' '}
-              {scanOutput.findings.map((f) => `${f.type}(${f.weight})`).join(', ') || 'Clean'}
+              {scanOutput.findings
+                .map((f) => `${f.type}(${f.weight}${f.line ? ` @L${f.line}` : ''})`)
+                .join(', ') || 'Clean'}
+            </div>
+          )}
+          {redactOutput && (
+            <div className="draft-box">
+              <div className="draft-head">
+                <strong>Sanitized Preview ({redactOutput.totalRedacted} redacted)</strong>
+                <button type="button" className="secondary" onClick={handleCopyRedacted}>
+                  {copiedRedact ? 'Copied' : 'Copy Clean'}
+                </button>
+              </div>
+              <p>{redactOutput.redactedMails.join('\n')}</p>
             </div>
           )}
           {asyncJob && (

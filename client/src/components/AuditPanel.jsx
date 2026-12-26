@@ -1,4 +1,8 @@
-export default function AuditPanel({ token, auditVerify, auditLogs, auditAlerts, loading, onRefresh }) {
+import { useState } from 'react';
+
+export default function AuditPanel({ token, auditVerify, auditProof, auditLogs, auditAlerts, loading, onRefresh }) {
+  const [copiedRoot, setCopiedRoot] = useState(false);
+
   async function handleExportCsv() {
     const res = await fetch('/audit/export?format=csv', {
       headers: { Authorization: `Bearer ${token}` },
@@ -11,6 +15,13 @@ export default function AuditPanel({ token, auditVerify, auditLogs, auditAlerts,
     a.download = 'blastradius-audit.csv';
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleCopyMerkle() {
+    if (!auditProof?.merkleRoot || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(auditProof.merkleRoot);
+    setCopiedRoot(true);
+    setTimeout(() => setCopiedRoot(false), 1500);
   }
 
   return (
@@ -30,8 +41,27 @@ export default function AuditPanel({ token, auditVerify, auditLogs, auditAlerts,
         )}
       </div>
 
+      {auditProof && (
+        <div className="result-box" style={{ marginBottom: 14 }}>
+          <div className="draft-head">
+            <span>
+              <b>Merkle Ledger Anchor:</b>{' '}
+              <code>{auditProof.merkleRoot}</code>
+            </span>
+            <button type="button" className="secondary" onClick={handleCopyMerkle}>
+              {copiedRoot ? 'Copied Root' : 'Copy Merkle Root'}
+            </button>
+          </div>
+          <div className="muted" style={{ marginTop: 6, marginBottom: 0 }}>
+            Head Seq <code>#{auditProof.headSeq}</code> • Chain{' '}
+            <code>{auditProof.chainIntact ? 'INTACT' : 'BROKEN'}</code> • Anchored{' '}
+            {new Date(auditProof.anchoredAt).toLocaleString()}
+          </div>
+        </div>
+      )}
+
       {(auditAlerts?.alerts || []).length > 0 && (
-        <div className="result-box" role="status">
+        <div className="result-box" role="status" style={{ marginBottom: 14 }}>
           <b>Security Alerts ({auditAlerts.alerts.length}):</b>
           <ul className="paths-list">
             {auditAlerts.alerts.map((al) => (

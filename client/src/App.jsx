@@ -18,6 +18,7 @@ export default function App() {
   const [taskStatus, setTaskStatus] = useState('pending');
   const [compliance, setCompliance] = useState(null);
   const [auditVerify, setAuditVerify] = useState(null);
+  const [auditProof, setAuditProof] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditAlerts, setAuditAlerts] = useState(null);
   const [health, setHealth] = useState(null);
@@ -40,21 +41,24 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   async function loadAdminData(token, statusFilter = taskStatus) {
-    const [riskRes, taskRes, compRes, verifyRes, logsRes, alertsRes, healthRes, metricsRes] = await Promise.all([
-      apiRequest('/risk', token),
-      apiRequest(`/tasks?status=${encodeURIComponent(statusFilter)}`, token),
-      apiRequest('/compliance/posture', token),
-      apiRequest('/audit/verify', token),
-      apiRequest('/audit/logs?limit=20', token),
-      apiRequest('/audit/alerts', token),
-      apiRequest('/health'),
-      apiRequest('/metrics', token),
-    ]);
+    const [riskRes, taskRes, compRes, verifyRes, proofRes, logsRes, alertsRes, healthRes, metricsRes] =
+      await Promise.all([
+        apiRequest('/risk', token),
+        apiRequest(`/tasks?status=${encodeURIComponent(statusFilter)}`, token),
+        apiRequest('/compliance/posture', token),
+        apiRequest('/audit/verify', token),
+        apiRequest('/audit/proof', token),
+        apiRequest('/audit/logs?limit=20', token),
+        apiRequest('/audit/alerts', token),
+        apiRequest('/health'),
+        apiRequest('/metrics', token),
+      ]);
     setRows(riskRes.data);
     setCacheStatus(riskRes.cacheHeader || '');
     setTasks(taskRes.data);
     setCompliance(compRes.data);
     setAuditVerify(verifyRes.data);
+    setAuditProof(proofRes.data);
     setAuditLogs(logsRes.data);
     setAuditAlerts(alertsRes.data);
     setHealth(healthRes.data);
@@ -101,6 +105,7 @@ export default function App() {
     setTasks([]);
     setCompliance(null);
     setAuditVerify(null);
+    setAuditProof(null);
     setAuditLogs([]);
     setAuditAlerts(null);
     setMetrics(null);
@@ -459,7 +464,11 @@ export default function App() {
                           {r.risk}
                         </span>
                       </td>
-                      <td>{r.findings.map((f) => f.type).join(', ') || 'Clean'}</td>
+                      <td>
+                        {r.findings
+                          .map((f) => `${f.type}${f.line ? `@L${f.line}` : ''}`)
+                          .join(', ') || 'Clean'}
+                      </td>
                       <td>{new Date(r.scannedAt).toLocaleString()}</td>
                       <td>
                         <div className="actions">
@@ -580,6 +589,7 @@ export default function App() {
         <AuditPanel
           token={auth.token}
           auditVerify={auditVerify}
+          auditProof={auditProof}
           auditLogs={auditLogs}
           auditAlerts={auditAlerts}
           loading={loading}
@@ -594,6 +604,7 @@ export default function App() {
             token={auth.token}
             initialEnabled={auth.mfaEnabled}
             onEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
+            onPasswordRotated={handleLogout}
           />
         </>
       )}
