@@ -1,5 +1,8 @@
 const jwt = require('jsonwebtoken');
 
+const EXPECTED_ISSUER = 'blastradius-kyc';
+const EXPECTED_AUDIENCE = 'blastradius-api';
+
 function createRoleGuard(secret, revokedTokens) {
   return (...roles) =>
     (req, res, next) => {
@@ -11,9 +14,23 @@ function createRoleGuard(secret, revokedTokens) {
       } catch {
         return res.status(401).json({ error: 'login karo' });
       }
+
+      if (user.iss && user.iss !== EXPECTED_ISSUER) {
+        return res.status(401).json({ error: 'invalid token issuer' });
+      }
+      if (user.aud && user.aud !== EXPECTED_AUDIENCE) {
+        return res.status(401).json({ error: 'invalid token audience' });
+      }
       if (user.jti && revokedTokens && revokedTokens.get(user.jti)) {
         return res.status(401).json({ error: 'session revoked, dobara login karo' });
       }
+      if (revokedTokens && user.username) {
+        const revokedBefore = revokedTokens.get(`user:${user.username}:revokedBefore`);
+        if (revokedBefore && (!user.iat || user.iat * 1000 <= revokedBefore)) {
+          return res.status(401).json({ error: 'credentials rotated, dobara login karo' });
+        }
+      }
+
       req.user = user;
       if (!roles.includes(user.role)) {
         return res.status(403).json({ error: 'permission nahi hai' });
@@ -22,4 +39,4 @@ function createRoleGuard(secret, revokedTokens) {
     };
 }
 
-module.exports = { createRoleGuard };
+module.exports = { createRoleGuard, EXPECTED_ISSUER, EXPECTED_AUDIENCE };

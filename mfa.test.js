@@ -102,4 +102,32 @@ test('MFA setup, TOTP login enforcement, and 5-attempt account lockout (423)', a
     body: JSON.stringify({ username: 'bankadmin', password: 'BankPass1234!', otp: generateTotp(mfaSecret) }),
   });
   assert.strictEqual(locked.status, 423);
+
+  // 5. Session inspection & Password rotation revokes active JWT immediately
+  const sessionRes = await fetch(`${base}/session`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.strictEqual(sessionRes.status, 200);
+  const session = await sessionRes.json();
+  assert.strictEqual(session.username, 'bankadmin');
+  assert.strictEqual(session.mfaEnabled, true);
+
+  const weakPw = await fetch(`${base}/password/change`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ currentPassword: 'BankPass1234!', newPassword: 'weak' }),
+  });
+  assert.strictEqual(weakPw.status, 400);
+
+  const rotatedPw = await fetch(`${base}/password/change`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ currentPassword: 'BankPass1234!', newPassword: 'NewBankPass9876@' }),
+  });
+  assert.strictEqual(rotatedPw.status, 200);
+
+  const postRotateSession = await fetch(`${base}/session`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.strictEqual(postRotateSession.status, 401);
 });

@@ -5,9 +5,23 @@ const argon2 = require('argon2');
 const { rateLimit } = require('express-rate-limit');
 const { encryptField, decryptField } = require('../security/cryptoVault');
 const { generateSecret, verifyTotp, buildOtpAuthUri } = require('../security/totp');
+const { EXPECTED_ISSUER, EXPECTED_AUDIENCE } = require('../middleware/auth');
 
 const MAX_FAILED_LOGINS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const DUMMY_HASH_PROMISE = argon2.hash('BlastRadius-Timing-Equalizer-2026!');
+
+function isStrongPassword(pw) {
+  return (
+    typeof pw === 'string' &&
+    pw.length >= 12 &&
+    pw.length <= 128 &&
+    /[a-z]/.test(pw) &&
+    /[A-Z]/.test(pw) &&
+    /\d/.test(pw) &&
+    /[^a-zA-Z0-9]/.test(pw)
+  );
+}
 
 function createAuthRouter({ User, secret, allow, revokedTokens, vaultKey }) {
   const router = express.Router();
@@ -22,6 +36,8 @@ function createAuthRouter({ User, secret, allow, revokedTokens, vaultKey }) {
       }
       const user = await User.findOne({ username });
       if (!user) {
+        // Equalize response timing against username enumeration
+        await argon2.verify(await DUMMY_HASH_PROMISE, password).catch(() => false);
         return res.status(401).json({ error: 'galat login' });
       }
 
@@ -63,7 +79,7 @@ function createAuthRouter({ User, secret, allow, revokedTokens, vaultKey }) {
         token: jwt.sign(
           { username: user.username, role: user.role, jti },
           secret,
-          { expiresIn: '1h', issuer: 'blastradius-kyc' }
+          { expiresIn: '1h', issuer: EXPECTED_ISSUER, audience: EXPECTED_AUDIENCE }
         ),
         username: user.username,
         role: user.role,
@@ -76,6 +92,52 @@ function createAuthRouter({ User, secret, allow, revokedTokens, vaultKey }) {
   });
 
   if (allow) {
+    router.get('/session', allow('admin', 'scanner'), async (req, res) => {
+      try {
+        const user = await User.findOne({ username: req.user.username });
+        return res.json({
+          username: req.user.username,
+          role: req.user.role,
+          mfaEnabled: Boolean(user?.mfaEnabled),
+          expiresAt: req.user.exp ? new Date(req.user.exp * 1000).toISOString() : null,
+        });
+      } catch (err) {
+        console.error('Session error:', err.message);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+    });
+
+    router.post('/password/change', allow('admin', 'scanner'), async (req, res) => {
+      try {
+        const { currentPassword, newPassword } = req.body || {};
+        if (typeof currentPassword !== 'string' || !isStrongPassword(newPassword)) {
+          return res.status(400).json({
+            error: 'New password >=12 chars with uppercase, lowercase, digit, and symbol chahiye',
+          });
+        }
+        if (currentPassword === newPassword) {
+          return res.status(400).json({ error: 'New password purane password se alag hona chahiye' });
+        }
+
+        const user = await User.findOne({ username: req.user.username });
+        if (!user || !(await argon2.verify(user.passwordHash, currentPassword))) {
+          return res.status(401).json({ error: 'Current password galat hai' });
+        }
+
+        const newHash = await argon2.hash(newPassword);
+        await User.updateOne({ username: user.username }, { passwordHash: newHash });
+
+        if (revokedTokens) {
+          if (req.user.jti) revokedTokens.set(req.user.jti, true);
+          revokedTokens.set(`user:${user.username}:revokedBefore`, Date.now());
+        }
+        return res.json({ ok: true, revoked: true });
+      } catch (err) {
+        console.error('Password change error:', err.message);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+    });
+
     if (revokedTokens) {
       router.post('/logout', allow('admin', 'scanner'), (req, res) => {
         if (req.user?.jti) {
@@ -126,4 +188,4 @@ function createAuthRouter({ User, secret, allow, revokedTokens, vaultKey }) {
   return router;
 }
 
-module.exports = { createAuthRouter };
+module.exports = { createAuthRouter, isStrongPassword };
