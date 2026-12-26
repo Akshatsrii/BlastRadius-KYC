@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { encryptField, decryptField, blindIndex } = require('./security/cryptoVault');
+const {
+  encryptField,
+  decryptField,
+  blindIndex,
+  rotateCiphertext,
+  deriveDomainKey,
+} = require('./security/cryptoVault');
 
 const masterKey = 'vault-master-secret-key-at-least-32-chars';
 
@@ -8,10 +14,24 @@ test('AES-256-GCM encryptField and decryptField roundtrip with unique IVs', () =
   const c1 = encryptField('ABCDE1234F', masterKey);
   const c2 = encryptField('ABCDE1234F', masterKey);
 
+  assert.ok(c1.startsWith('v2:'));
   assert.notStrictEqual(c1, c2); // unique random IV per encryption
   assert.ok(!c1.includes('ABCDE1234F'));
   assert.strictEqual(decryptField(c1, masterKey), 'ABCDE1234F');
   assert.strictEqual(decryptField(c2, masterKey), 'ABCDE1234F');
+});
+
+test('HKDF domain separation and key rotation work cleanly', () => {
+  const aesKey = deriveDomainKey(masterKey, 'blastradius:aes-gcm:v2');
+  const idxKey = deriveDomainKey(masterKey, 'blastradius:blind-index:v2');
+  assert.notStrictEqual(aesKey.toString('hex'), idxKey.toString('hex'));
+
+  const newKey = 'rotated-vault-master-secret-key-32-chars!!';
+  const oldCipher = encryptField('SECRET-TOKEN-99', masterKey);
+  const rotated = rotateCiphertext(oldCipher, masterKey, newKey);
+  assert.ok(rotated.startsWith('v2:'));
+  assert.strictEqual(decryptField(rotated, newKey), 'SECRET-TOKEN-99');
+  assert.throws(() => decryptField(rotated, masterKey));
 });
 
 test('AES-256-GCM fails closed on ciphertext tampering or wrong key', () => {

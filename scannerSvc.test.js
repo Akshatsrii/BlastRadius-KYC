@@ -50,6 +50,6 @@ test('scanner-svc enforces zero-trust HMAC auth and writes AES-256-GCM vault tok
   const data = await okRes.json();
   assert.strictEqual(data.risk, 7);
   assert.strictEqual(vaultOps.length, 1);
-  assert.ok(vaultOps[0].updateOne.update.$set.metaEnc.startsWith('v1:'));
+  assert.ok(vaultOps[0].updateOne.update.$set.metaEnc.startsWith('v2:'));
   assert.ok(!JSON.stringify(vaultOps).includes('ABCDE1234F'));
 });

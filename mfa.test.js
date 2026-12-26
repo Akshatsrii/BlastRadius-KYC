@@ -51,7 +51,7 @@ test('MFA setup, TOTP login enforcement, and 5-attempt account lockout (423)', a
   });
   assert.strictEqual(setupRes.status, 200);
   const { secret: mfaSecret } = await setupRes.json();
-  assert.ok(userDoc.mfaSecretEnc.startsWith('v1:'));
+  assert.ok(userDoc.mfaSecretEnc.startsWith('v2:'));
 
   const badVerify = await fetch(`${base}/mfa/verify`, {
     method: 'POST',
