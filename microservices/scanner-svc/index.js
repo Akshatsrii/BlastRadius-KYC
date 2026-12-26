@@ -3,6 +3,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { verifyServiceAuth } = require('../../packages/shared/serviceAuth');
 const { encryptField, blindIndex } = require('../../security/cryptoVault');
+const { redactPii } = require('../../security/piiGuard');
 const { scan } = require('../../scanner');
 const { scanImageBuffer } = require('../../ocr');
 const { LruCache } = require('../../cache');
@@ -148,6 +149,22 @@ function createScannerServiceApp({
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
+  });
+
+  app.post('/internal/scan/redact', guard, (req, res) => {
+    const { mails } = req.body || {};
+    if (!Array.isArray(mails) || mails.length === 0 || mails.length > 100 || !mails.every((m) => typeof m === 'string' && m.length <= 50_000)) {
+      return res.status(400).json({ error: 'Valid mails array chahiye' });
+    }
+    let totalRedacted = 0;
+    const typeSet = new Set();
+    const redactedMails = mails.map((mail) => {
+      const r = redactPii(mail);
+      totalRedacted += r.count;
+      r.types.forEach((t) => typeSet.add(t));
+      return r.redactedText;
+    });
+    return res.json({ redactedMails, totalRedacted, types: [...typeSet] });
   });
 
   app.get('/internal/risk', guard, async (_req, res) => {

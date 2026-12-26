@@ -6,6 +6,7 @@ const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio
 const { scan } = require('./scanner');
 const { PolicyRag } = require('./rag');
 const { analyzeBlastRadius, simulateEdgeCuts } = require('./graph');
+const { redactPii } = require('./security/piiGuard');
 const { verify } = require('./audit');
 const { runTriageAgent } = require('./agent');
 const Scan = require('./models/Scan');
@@ -33,6 +34,18 @@ function createMcpTools({
       const findings = scan(mails);
       const risk = findings.reduce((s, f) => s + f.weight, 0);
       return jsonResult({ risk, findings });
+    },
+
+    redact_text: async ({ mails }) => {
+      let totalRedacted = 0;
+      const typeSet = new Set();
+      const redactedMails = mails.map((m) => {
+        const r = redactPii(m);
+        totalRedacted += r.count;
+        r.types.forEach((t) => typeSet.add(t));
+        return r.redactedText;
+      });
+      return jsonResult({ redactedMails, totalRedacted, types: [...typeSet] });
     },
 
     query_security_policy: async ({ query, topK = 3 }) => {
@@ -191,6 +204,16 @@ function buildMcpServer(options = {}) {
       },
     },
     tools.simulate_blast_cut
+  );
+
+  server.registerTool(
+    'redact_text',
+    {
+      title: 'Safe Zero-Persistence PII Redactor',
+      description: 'Redact Aadhaar, PAN, Cards, Passwords, Passports, UPI IDs, and API Secrets in-memory.',
+      inputSchema: { mails: z.array(z.string()).min(1).max(100) },
+    },
+    tools.redact_text
   );
 
   return server;

@@ -135,6 +135,7 @@ function createGatewayApp({
   app.post('/scan', allow('scanner'), scanLimiter, proxyHandler('scanner', scannerUrl, 'POST', () => '/internal/scan'));
   app.post('/scan/async', allow('scanner'), scanLimiter, proxyHandler('scanner', scannerUrl, 'POST', () => '/internal/scan/async'));
   app.post('/scan/image', allow('scanner'), expensiveLimiter, proxyHandler('scanner', scannerUrl, 'POST', () => '/internal/scan/image'));
+  app.post('/scan/redact', allow('scanner', 'admin'), scanLimiter, proxyHandler('scanner', scannerUrl, 'POST', () => '/internal/scan/redact'));
   app.get('/jobs/:id', allow('scanner', 'admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/jobs/${encodeURIComponent(req.params.id)}`));
   app.get('/risk', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', () => '/internal/risk'));
   app.get('/risk/:employeeId/history', allow('admin'), proxyHandler('scanner', scannerUrl, 'GET', (req) => `/internal/risk/${encodeURIComponent(req.params.employeeId)}/history`));

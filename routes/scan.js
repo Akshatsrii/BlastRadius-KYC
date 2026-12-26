@@ -1,4 +1,5 @@
 const express = require('express');
+const { redactPii } = require('../security/piiGuard');
 
 const MAX_MAILS = 500;
 const MAX_MAIL_CHARS = 50_000;
@@ -106,6 +107,22 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scan
       console.error('OCR scan error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
+  });
+
+  router.post('/scan/redact', allow('scanner', 'admin'), ...applyScanLimit, (req, res) => {
+    const { mails } = req.body || {};
+    if (!Array.isArray(mails) || mails.length === 0 || mails.length > 100 || !mails.every((m) => typeof m === 'string' && m.length <= MAX_MAIL_CHARS)) {
+      return res.status(400).json({ error: 'Valid mails array (1..100 items) chahiye' });
+    }
+    let totalRedacted = 0;
+    const typeSet = new Set();
+    const redactedMails = mails.map((mail) => {
+      const r = redactPii(mail);
+      totalRedacted += r.count;
+      r.types.forEach((t) => typeSet.add(t));
+      return r.redactedText;
+    });
+    return res.json({ redactedMails, totalRedacted, types: [...typeSet] });
   });
 
   return router;

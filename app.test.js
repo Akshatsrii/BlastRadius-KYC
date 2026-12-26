@@ -321,4 +321,13 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   const rejectRes = await call(`/tasks/${taskId}/reject`, 'admin', { reason: 'False positive' });
   assert.strictEqual(rejectRes.status, 200);
   assert.strictEqual((await rejectRes.json()).status, 'rejected');
+
+  const redactRes = await call('/scan/redact', 'scanner', {
+    mails: ['PAN ABCDE1234F and pwd - Pass@99'],
+  });
+  assert.strictEqual(redactRes.status, 200);
+  const redactData = await redactRes.json();
+  assert.strictEqual(redactData.totalRedacted, 2);
+  assert.ok(!redactData.redactedMails[0].includes('ABCDE1234F'));
+  assert.ok(redactData.redactedMails[0].includes('[REDACTED:PAN]'));
 });

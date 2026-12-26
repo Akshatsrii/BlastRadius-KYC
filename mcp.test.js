@@ -46,4 +46,10 @@ test('MCP query_security_policy and get_blast_radius return grounded JSON', asyn
     ).content[0].text
   );
   assert.strictEqual(simRes.reduction.recordsSaved, 5150);
+
+  const redactRes = JSON.parse(
+    (await tools.redact_text({ mails: ['PAN ABCDE1234F'] })).content[0].text
+  );
+  assert.strictEqual(redactRes.totalRedacted, 1);
+  assert.strictEqual(redactRes.redactedMails[0], 'PAN [REDACTED:PAN]');
 });
