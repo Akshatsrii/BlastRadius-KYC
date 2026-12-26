@@ -151,4 +151,4 @@ function scan(mails) {
   return [...found.values()];
 }
 
-module.exports = { scan, validLuhn };
+module.exports = { scan, validLuhn, detectors };
