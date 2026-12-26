@@ -1,6 +1,40 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { analyzeBlastRadius } = require('./graph');
+const { CONTROL_MAP } = require('./compliance');
 const { assertNoRawPii, sanitizePromptInput } = require('./security/piiGuard');
+
+const MITRE_BY_FINDING = {
+  PASSWORD: { id: 'T1552.001', name: 'Credentials in Files' },
+  API_SECRET: { id: 'T1552.001', name: 'Unsecured Credentials: API Keys' },
+  AADHAAR: { id: 'T1114.001', name: 'Email Collection: Customer KYC PII' },
+  PAN: { id: 'T1114.001', name: 'Email Collection: Tax Identifiers' },
+  PASSPORT: { id: 'T1114.001', name: 'Email Collection: Official KYC Docs' },
+  CARD: { id: 'T1530', name: 'Payment Card Data Exposure' },
+  BANK_ACCOUNT: { id: 'T1114.001', name: 'Banking Account Metadata Collection' },
+  UPI_ID: { id: 'T1114.001', name: 'Payment Handle Collection' },
+  PHONE: { id: 'T1114.001', name: 'Customer Contact Harvesting' },
+  IFSC: { id: 'T1087', name: 'Account Discovery: Routing Metadata' },
+};
+
+function enrichThreatContext(findings = []) {
+  const mitreMap = new Map();
+  const controls = [];
+  const seenControls = new Set();
+
+  for (const f of findings) {
+    const ttp = MITRE_BY_FINDING[f.type];
+    if (ttp) mitreMap.set(ttp.id, ttp);
+    const ctrl = CONTROL_MAP[f.type];
+    if (ctrl && !seenControls.has(ctrl.controlId)) {
+      seenControls.add(ctrl.controlId);
+      controls.push({ type: f.type, ...ctrl });
+    }
+  }
+  return {
+    mitreTechniques: [...mitreMap.values()],
+    complianceControls: controls,
+  };
+}
 
 const AGENT_TOOLS = [
   {
@@ -120,8 +154,10 @@ async function runTriageAgent(
   }
 
   // Always compute graph recommendation deterministically for structured output
+  const exposure = await executeTool('get_employee_exposure', { employeeId });
   const graph = await executeTool('analyze_blast_radius', { employeeId });
   const recommendedEdgeCut = pickHighestImpactEdge(graph);
+  const { mitreTechniques, complianceControls } = enrichThreatContext(exposure.findings);
 
   if (activeClient) {
     const messages = [
@@ -157,6 +193,8 @@ async function runTriageAgent(
           steps,
           citations: [...citations.values()],
           recommendedEdgeCut,
+          mitreTechniques,
+          complianceControls,
         };
       }
 
@@ -179,7 +217,6 @@ async function runTriageAgent(
   }
 
   // Deterministic multi-step planner fallback (runs when no Anthropic key is configured)
-  const exposure = await executeTool('get_employee_exposure', { employeeId });
   steps.push({ step: 1, tool: 'get_employee_exposure', input: { employeeId }, summary: summarizeToolOutput('get_employee_exposure', exposure) });
 
   steps.push({ step: 2, tool: 'analyze_blast_radius', input: { employeeId }, summary: summarizeToolOutput('analyze_blast_radius', graph) });
@@ -193,7 +230,15 @@ async function runTriageAgent(
   for (const c of policies) citations.set(c.id, { id: c.id, title: c.title, score: c.score });
   steps.push({ step: 4, tool: 'lookup_policy', input: { query: policyQuery, topK: 3 }, summary: summarizeToolOutput('lookup_policy', policies) });
 
-  const summary = buildDeterministicSummary({ employeeId, exposure, graph, pending, policies, recommendedEdgeCut });
+  const summary = buildDeterministicSummary({
+    employeeId,
+    exposure,
+    graph,
+    pending,
+    policies,
+    recommendedEdgeCut,
+    complianceControls,
+  });
 
   return {
     mode: 'deterministic-planner',
@@ -203,6 +248,8 @@ async function runTriageAgent(
     steps,
     citations: [...citations.values()],
     recommendedEdgeCut,
+    mitreTechniques,
+    complianceControls,
   };
 }
 
@@ -223,15 +270,26 @@ function summarizeToolOutput(toolName, out) {
   return 'completed';
 }
 
-function buildDeterministicSummary({ employeeId, exposure, graph, pending, policies, recommendedEdgeCut }) {
+function buildDeterministicSummary({
+  employeeId,
+  exposure,
+  graph,
+  pending,
+  policies,
+  recommendedEdgeCut,
+  complianceControls = [],
+}) {
   const citeIds = policies.map((p) => `[${p.id}]`).join(', ');
+  const ctrlText = complianceControls.length
+    ? ` Impacted controls: ${complianceControls.map((c) => c.controlId).join(', ')}.`
+    : '';
   const cutText = recommendedEdgeCut
     ? `Cut highest-impact access edge ${recommendedEdgeCut.from} -> ${recommendedEdgeCut.to} (${recommendedEdgeCut.recordsExposed} records) first.`
     : 'Review standing downstream access edges.';
   return (
     `Employee ${employeeId} has scan risk ${exposure.risk} with ${pending.length} pending task(s) ` +
     `and ${graph.totalRecordsExposed} downstream reachable records (blastScore ${graph.blastScore}). ` +
-    `${cutText} Grounded in ${citeIds || 'internal KYC policies'}; re-scan after remediation to verify.`
+    `${cutText}${ctrlText} Grounded in ${citeIds || 'internal KYC policies'}; re-scan after remediation to verify.`
   );
 }
 

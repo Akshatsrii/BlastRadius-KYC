@@ -54,6 +54,8 @@ test('deterministic triage planner runs multi-tool pipeline and cites policies',
     );
     assert.ok(report.citations.length >= 1);
     assert.ok(report.recommendedEdgeCut);
+    assert.ok(report.mitreTechniques.some((t) => t.id === 'T1552.001'));
+    assert.ok(report.complianceControls.some((c) => c.controlId === 'CERTIN-CRED-03'));
     assert.ok(report.summary.includes('emp-7'));
   } finally {
     if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
