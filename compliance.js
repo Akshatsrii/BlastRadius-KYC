@@ -62,6 +62,12 @@ const CONTROL_MAP = {
     title: 'Routing Metadata Hygiene',
     penaltyWeight: 4,
   },
+  BANK_ACCOUNT: {
+    framework: 'RBI KYC Master Direction',
+    controlId: 'RBI-ACCT-MASK',
+    title: 'Customer Bank Account Masking',
+    penaltyWeight: 9,
+  },
 };
 
 function computeCompliancePosture({ latestScans = [], tasks = [], chainIntact = true, now = Date.now() } = {}) {

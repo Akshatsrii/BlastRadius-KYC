@@ -35,6 +35,12 @@ const RULES = {
     slaHours: 72,
     dualControlRequired: false,
   },
+  BANK_ACCOUNT: {
+    action: 'Customer bank account number email thread se hatao aur core CBS mein mask karo',
+    severity: 'high',
+    slaHours: 24,
+    dualControlRequired: false,
+  },
   UPI_ID: {
     action: 'Customer UPI VPA thread se hatao aur masked settlement record use karo',
     severity: 'medium',

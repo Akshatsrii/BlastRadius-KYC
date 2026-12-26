@@ -47,6 +47,7 @@ function validLuhn(digits) {
 
 const NON_ID_PREFIX = /\b(?:order|invoice|inv|txn|transaction|ref|reference|tracking|awb|ticket|id)(?:\s+(?:no\.?|number|id))?\s*(?:#|:|=|-)?\s*$/i;
 const AADHAAR_CONTEXT = /\b(?:aadhaar|aadhar|uidai|uid)\b/i;
+const BANK_ACCOUNT_CONTEXT = /\b(?:a\/c|acct|account)\s*(?:(?:no\.?|number)\s*)?(?:#|:|=|-)?\s*$/i;
 
 const detectors = [
   {
@@ -94,6 +95,16 @@ const detectors = [
     regex: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g,
   },
   {
+    type: 'BANK_ACCOUNT',
+    weight: 6,
+    regex: /\b\d{9,18}\b/g,
+    valid: (value, text, index) => {
+      const before = text.slice(Math.max(0, index - 32), index);
+      if (NON_ID_PREFIX.test(before) || AADHAAR_CONTEXT.test(before)) return false;
+      return BANK_ACCOUNT_CONTEXT.test(before) && !/^(\d)\1+$/.test(value);
+    },
+  },
+  {
     type: 'UPI_ID',
     weight: 5,
     // Restrict strictly to major Indian UPI PSP handles so corporate email addresses are never flagged
@@ -131,8 +142,8 @@ function scan(mails) {
   if (!Array.isArray(mails)) return [];
 
   const found = new Map(); // count each unique finding once
-  for (const rawText of mails) {
-    if (typeof rawText !== 'string') continue;
+  mails.forEach((rawText, mailIndex) => {
+    if (typeof rawText !== 'string') return;
     const text = rawText.length > 100_000 ? rawText.slice(0, 100_000) : rawText;
     for (const { type, weight, regex, valid } of detectors) {
       regex.lastIndex = 0;
@@ -143,11 +154,16 @@ function scan(mails) {
             type === 'PHONE'
               ? value.replace(/\D/g, '').slice(-10)
               : value.replace(/[\s.-]/g, '').toUpperCase();
-          found.set(`${type}:${normalized}`, { type, weight });
+          const key = `${type}:${normalized}`;
+          if (!found.has(key)) {
+            const line = text.slice(0, match.index).split('\n').length;
+            const severity = weight >= 10 ? 'critical' : weight >= 7 ? 'high' : 'medium';
+            found.set(key, { type, weight, severity, mailIndex, line });
+          }
         }
       }
     }
-  }
+  });
   return [...found.values()];
 }
 

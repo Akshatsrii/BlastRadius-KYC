@@ -4,7 +4,16 @@ const scanSchema = new mongoose.Schema(
   {
     employeeId: { type: String, required: true, index: true },
     risk: Number,
-    findings: [{ _id: false, type: { type: String }, weight: Number }],
+    findings: [
+      {
+        _id: false,
+        type: { type: String },
+        weight: Number,
+        severity: String,
+        mailIndex: Number,
+        line: Number,
+      },
+    ],
   },
   { timestamps: true }
 );

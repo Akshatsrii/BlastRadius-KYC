@@ -40,3 +40,16 @@ test('UPI ID aur context-guarded Indian Passport pakadta hai', () => {
   assert.deepStrictEqual(types('Passport A1234567 verified'), ['PASSPORT']);
   assert.deepStrictEqual(types('Booking ref A1234567'), []);
 });
+test('zero-PII provenance location metadata aur context-guarded BANK_ACCOUNT deta hai', () => {
+  const results = scan(['Hello team', 'Line 1\nA/C No: 304591827364\nPAN ABCDE1234F']);
+  assert.strictEqual(results.length, 2);
+  const bank = results.find((r) => r.type === 'BANK_ACCOUNT');
+  const pan = results.find((r) => r.type === 'PAN');
+  assert.strictEqual(bank.mailIndex, 1);
+  assert.strictEqual(bank.line, 2);
+  assert.strictEqual(bank.severity, 'medium');
+  assert.strictEqual(pan.mailIndex, 1);
+  assert.strictEqual(pan.line, 3);
+  assert.strictEqual(pan.severity, 'high');
+  assert.deepStrictEqual(types('Order 304591827364'), []);
+});
