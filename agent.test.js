@@ -39,7 +39,9 @@ function makeDbMocks() {
 
 test('deterministic triage planner runs multi-tool pipeline and cites policies', async () => {
   const prevKey = process.env.ANTHROPIC_API_KEY;
+  const prevGem = process.env.GEMINI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
 
   try {
     const deps = makeDbMocks();
@@ -59,6 +61,7 @@ test('deterministic triage planner runs multi-tool pipeline and cites policies',
     assert.ok(report.summary.includes('emp-7'));
   } finally {
     if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
   }
 });
 
@@ -112,4 +115,59 @@ test('pickHighestImpactEdge prioritizes closest high-record edge', () => {
     ],
   });
   assert.strictEqual(cut.to, 'mailbox:e1');
+});
+
+test('createGeminiClient formats tool_use and functionResponse without exposing raw PII', async () => {
+  const { createGeminiClient } = require('./llmClient');
+  let capturedUrl = '';
+  let capturedHeaders = {};
+  let callNum = 0;
+
+  const client = createGeminiClient({
+    apiKey: 'fake-gem-key',
+    model: 'gemini-3.5-flash-lite',
+    fetchImpl: async (url, opts) => {
+      callNum += 1;
+      capturedUrl = url;
+      capturedHeaders = opts.headers;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts:
+                  callNum === 1
+                    ? [
+                        {
+                          functionCall: { name: 'lookup_policy', args: { query: 'PAN', topK: 1 } },
+                          thoughtSignature: 'sig_abc',
+                        },
+                      ]
+                    : [{ text: 'Mask PAN immediately per [POL-02].' }],
+              },
+            },
+          ],
+        }),
+      };
+    },
+  });
+
+  const deps = makeDbMocks();
+  const report = await runTriageAgent({ employeeId: 'emp-7' }, { ...deps, client });
+  assert.ok(capturedUrl.includes('gemini-3.5-flash-lite:generateContent'));
+  assert.ok(!capturedUrl.includes('fake-gem-key'));
+  assert.strictEqual(capturedHeaders['x-goog-api-key'], 'fake-gem-key');
+  assert.strictEqual(report.steps.length, 1);
+  assert.strictEqual(report.citations[0].id, 'POL-02');
+  assert.ok(report.summary.includes('[POL-02]'));
+
+  const { toGeminiContents } = require('./llmClient');
+  const wrapped = toGeminiContents([
+    { role: 'user', content: [{ type: 'tool_result', name: 'lookup_policy', content: '[{"id":"POL-01"}]' }] },
+  ]);
+  assert.deepStrictEqual(wrapped[0].parts[0].functionResponse.response, {
+    result: [{ id: 'POL-01' }],
+  });
 });

@@ -9,6 +9,15 @@ const AccessEdge = require('./models/AccessEdge');
 const serviceSecret = 's'.repeat(32);
 
 test('ai-rag-svc enforces zero-trust HMAC auth and runs RAG, BFS, and Triage Agent', async (t) => {
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevAnt = process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  t.after(() => {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevAnt !== undefined) process.env.ANTHROPIC_API_KEY = prevAnt;
+  });
+
   t.mock.method(Scan, 'findOne', () => ({
     sort: () => ({ lean: async () => ({ risk: 22, findings: [{ type: 'PASSWORD', weight: 15 }] }) }),
   }));

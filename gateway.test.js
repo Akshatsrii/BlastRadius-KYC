@@ -17,6 +17,15 @@ const serviceSecret = 's'.repeat(32);
 const vaultKey = 'v'.repeat(32);
 
 test('Banking API Gateway orchestrates 3 zero-trust microservices and trips circuit breaker on failure', async (t) => {
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevAnt = process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  t.after(() => {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevAnt !== undefined) process.env.ANTHROPIC_API_KEY = prevAnt;
+  });
+
   const storedAudits = [];
   t.mock.method(Audit, 'findOne', () => ({
     sort: async () => (storedAudits.length ? storedAudits[storedAudits.length - 1] : null),

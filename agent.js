@@ -1,7 +1,7 @@
-const Anthropic = require('@anthropic-ai/sdk');
 const { analyzeBlastRadius } = require('./graph');
 const { CONTROL_MAP } = require('./compliance');
 const { assertNoRawPii, sanitizePromptInput } = require('./security/piiGuard');
+const { resolveLlmClient } = require('./llmClient');
 
 const MITRE_BY_FINDING = {
   PASSWORD: { id: 'T1552.001', name: 'Credentials in Files' },
@@ -148,10 +148,9 @@ async function runTriageAgent(
   const steps = [];
   const citations = new Map();
 
-  let activeClient = client;
-  if (!activeClient && process.env.ANTHROPIC_API_KEY) {
-    activeClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  }
+  const resolved = resolveLlmClient(client);
+  const activeClient = resolved ? resolved.client : null;
+  const activeMode = resolved ? resolved.mode : 'deterministic-planner';
 
   // Always compute graph recommendation deterministically for structured output
   const exposure = await executeTool('get_employee_exposure', { employeeId });
@@ -186,7 +185,7 @@ async function runTriageAgent(
           .trim();
 
         return {
-          mode: 'anthropic-tool-loop',
+          mode: activeMode,
           employeeId,
           goal: safeGoal,
           summary: summary || 'Triage completed.',
@@ -209,6 +208,7 @@ async function runTriageAgent(
         toolResults.push({
           type: 'tool_result',
           tool_use_id: use.id,
+          name: use.name,
           content: JSON.stringify(output),
         });
       }

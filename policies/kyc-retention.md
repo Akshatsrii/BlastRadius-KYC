@@ -4,7 +4,7 @@
 Aadhaar numbers (12-digit UIDAI identifiers) must never be transmitted in plain email bodies or stored unmasked in shared folders. Whenever an Aadhaar reference is detected in an employee mailbox, the employee must delete the mail copy, purge trash, and move KYC verification records into the masked Aadhaar Data Vault keeping only the last 4 digits (`XXXX-XXXX-1234`) for customer service lookup.
 
 ## [POL-02] PAN Card and Tax Identifier Retention
-Permanent Account Number (PAN) identifiers (`ABCDE1234F`) constitute sensitive financial PII. Employees must not forward unmasked PANs over internal or external email threads. Remediation requires deleting the unencrypted email attachment or masking the PAN in downstream CRM tickets before closing the task.
+Permanent Account Number (PAN) identifiers (`ABCDE****F`) constitute sensitive financial PII. Employees must not forward unmasked PANs over internal or external email threads. Remediation requires deleting the unencrypted email attachment or masking the PAN in downstream CRM tickets before closing the task.
 
 ## [POL-03] Exposed Passwords and Shared Credentials
 Plaintext passwords, temporary onboarding credentials, or API secrets found in emails (`password:`, `pwd -`, `pass hai`) carry maximum blast-radius severity because a single credential allows lateral movement across banking portals. Immediate remediation requires rotating the exposed password across all connected systems first, and only then deleting the email containing the old credential.

@@ -57,9 +57,12 @@ test('assist draftReminder sends only finding counts and policy citations to LLM
   assert.ok(capturedParams.messages[0].content.includes('[POL-02]'));
 
   const prevKey = process.env.ANTHROPIC_API_KEY;
+  const prevGem = process.env.GEMINI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   await assert.rejects(draftReminder([{ type: 'PAN' }]), { status: 503 });
   if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+  if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
 });
 
 test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', async (t) => {

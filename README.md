@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** microservices & banking-grade prototype verified locally (`50` backend tests across `19` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
+**Status:** microservices & banking-grade prototype verified locally (`53` backend tests across `20` suites, `oxlint` `0` errors, Vite build, live **Neon Lakebase Postgres** & **Gemini `gemini-3.5-flash-lite`** E2E across monolith + 4-microservice stack, and live MCP stdio handshake).
 
 ---
 
@@ -135,10 +135,10 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **4-Eyes Remediation Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): Severity-based SLA timers (`2h–72h`), dual-control (`POST /tasks/:id/co-approve`), false-positive rejection (`POST /tasks/:id/reject`), and `pending` → `approved` → `verified` (or reopened `pending`) rescan state machine.
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 8 tools (`scan_text`, `redact_text`, `query_security_policy`, `get_blast_radius`, `simulate_blast_cut`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
 - [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, Regulatory Compliance Posture tab, risk table + spike history, interactive SVG What-If Blast Radius simulator, 4-eyes task approvals/SLAs, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`50` tests across `19` suites).
-- [x] **Zero-Trust Microservices (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end with HMAC service auth, AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`53` tests across `20` suites).
+- [x] **Zero-Trust Microservices & Neon Lakebase Postgres (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end against live Neon Postgres (`DATABASE_URL` + `DATABASE_URL_UNPOOLED` migrations) with HMAC service auth, HKDF AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
+- [x] **Live LLM Verification (Google Gemini):** `assist.js` (`POST /tasks/:id/draft`) and `agent.js` (`POST /agent/triage` `gemini-tool-loop`) verified live against `gemini-3.5-flash-lite` via [llmClient.js](llmClient.js) (`x-goog-api-key` header, zero raw PII).
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
-- [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
 
 ---
 
@@ -236,7 +236,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 50 tests across 19 suites
+npm test               # runs 53 tests across 20 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start              # single-process server

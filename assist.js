@@ -1,18 +1,14 @@
-const Anthropic = require('@anthropic-ai/sdk');
 const { assertNoRawPii } = require('./security/piiGuard');
-
-let defaultClient = null;
+const { resolveLlmClient } = require('./llmClient');
 
 function getClient() {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    const err = new Error('ANTHROPIC_API_KEY configured nahi hai');
+  const resolved = resolveLlmClient();
+  if (!resolved) {
+    const err = new Error('GEMINI_API_KEY ya ANTHROPIC_API_KEY configured nahi hai');
     err.status = 503;
     throw err;
   }
-  if (!defaultClient) {
-    defaultClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  }
-  return defaultClient;
+  return resolved.client;
 }
 
 // Only finding types, counts, and internal policy clauses go to the LLM — never mail text or raw PII
