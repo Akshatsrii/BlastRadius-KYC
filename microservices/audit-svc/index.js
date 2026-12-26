@@ -2,8 +2,10 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const { verifyServiceAuth } = require('../../packages/shared/serviceAuth');
-const Audit = require('../../models/Audit');
+const DefaultAudit = require('../../models/Audit');
 const { record, verify, buildAuditProof } = require('../../audit');
+const { createPgPool } = require('../../db/pgPool');
+const { createPgModels } = require('../../db/pgRepositories');
 
 function csvEscape(val) {
   let str = String(val ?? '');
@@ -11,7 +13,8 @@ function csvEscape(val) {
   return /[,"\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
-function createAuditServiceApp({ auditKey, serviceSecret }) {
+function createAuditServiceApp({ auditKey, serviceSecret, models = {} } = {}) {
+  const Audit = models.Audit || DefaultAudit;
   if (!auditKey || auditKey.length < 32) throw new Error('AUDIT_KEY kam se kam 32 chars');
   if (!serviceSecret || serviceSecret.length < 32) throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
 
@@ -35,7 +38,7 @@ function createAuditServiceApp({ auditKey, serviceSecret }) {
       if (typeof action !== 'string' || typeof status !== 'number') {
         return res.status(400).json({ error: 'action aur numeric status chahiye' });
       }
-      await record({ username: username || 'unknown', action, status }, auditKey);
+      await record({ username: username || 'unknown', action, status }, auditKey, Audit);
       return res.status(202).json({ ok: true });
     } catch (err) {
       return res.status(500).json({ error: err.message });
@@ -134,15 +137,22 @@ if (require.main === module) {
   const HOST = process.env.HOST || '127.0.0.1';
   const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
   const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-  const app = createAuditServiceApp({ auditKey: process.env.AUDIT_KEY, serviceSecret });
 
-  mongoose
-    .connect(MONGO_URI)
-    .then(() => app.listen(PORT, HOST, () => console.log(`audit-svc ready on ${HOST}:${PORT}`)))
-    .catch((err) => {
-      console.error('audit-svc DB failed:', err.message);
-      process.exit(1);
-    });
+  (async () => {
+    let models = {};
+    if (process.env.DATABASE_URL) {
+      const pool = createPgPool(process.env.DATABASE_URL);
+      await pool.query('SELECT 1');
+      models = createPgModels(pool);
+    } else {
+      await mongoose.connect(MONGO_URI);
+    }
+    const app = createAuditServiceApp({ auditKey: process.env.AUDIT_KEY, serviceSecret, models });
+    app.listen(PORT, HOST, () => console.log(`audit-svc ready on ${HOST}:${PORT}`));
+  })().catch((err) => {
+    console.error('audit-svc DB failed:', err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = { createAuditServiceApp };

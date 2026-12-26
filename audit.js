@@ -9,9 +9,9 @@ const sign = (e, key) =>
 
 let queue = Promise.resolve();
 
-async function write(entry, key) {
+async function write(entry, key, AuditModel = Audit) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const last = await Audit.findOne().sort({ seq: -1 });
+    const last = await AuditModel.findOne().sort({ seq: -1 });
     const e = {
       ...entry,
       seq: (last?.seq || 0) + 1,
@@ -19,7 +19,7 @@ async function write(entry, key) {
       at: new Date().toISOString(),
     };
     try {
-      return await Audit.create({ ...e, hash: sign(e, key) });
+      return await AuditModel.create({ ...e, hash: sign(e, key) });
     } catch (err) {
       if (err.code !== 11000) throw err; // 11000 = duplicate seq race, retry with newer last
     }
@@ -27,9 +27,9 @@ async function write(entry, key) {
   throw new Error('5 koshish ke baad bhi entry nahi likhi');
 }
 
-function record(entry, key) {
+function record(entry, key, AuditModel = Audit) {
   queue = queue
-    .then(() => write(entry, key))
+    .then(() => write(entry, key, AuditModel))
     .catch((err) => console.error('audit fail:', err.message));
   return queue;
 }

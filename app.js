@@ -21,11 +21,11 @@ const { createTasksRouter } = require('./routes/tasks');
 const { createRagRouter } = require('./routes/rag');
 const { createAuditRouter } = require('./routes/audit');
 const { createAgentRouter } = require('./routes/agent');
-const Scan = require('./models/Scan');
-const User = require('./models/User');
-const Audit = require('./models/Audit');
-const Task = require('./models/Task');
-const AccessEdge = require('./models/AccessEdge');
+const DefaultScan = require('./models/Scan');
+const DefaultUser = require('./models/User');
+const DefaultAudit = require('./models/Audit');
+const DefaultTask = require('./models/Task');
+const DefaultAccessEdge = require('./models/AccessEdge');
 const { record, verify } = require('./audit');
 
 module.exports = function createApp(
@@ -36,8 +36,15 @@ module.exports = function createApp(
     scanImage = scanImageBuffer,
     rag = new PolicyRag(),
     agentRunner,
+    models = {},
+    databaseMode = process.env.DATABASE_URL ? 'neon-postgres' : 'mongodb',
   } = {}
 ) {
+  const Scan = models.Scan || DefaultScan;
+  const User = models.User || DefaultUser;
+  const Audit = models.Audit || DefaultAudit;
+  const Task = models.Task || DefaultTask;
+  const AccessEdge = models.AccessEdge || DefaultAccessEdge;
   if (!secret || secret.length < 32) {
     throw new Error('JWT_SECRET kam se kam 32 characters');
   }
@@ -65,7 +72,8 @@ module.exports = function createApp(
     res.on('finish', () => {
       record(
         { username: req.user?.username || 'unknown', action, status: res.statusCode },
-        auditKey
+        auditKey,
+        Audit
       );
     });
     next();
@@ -74,6 +82,7 @@ module.exports = function createApp(
   app.get('/health', (_req, res) => {
     res.json({
       ok: true,
+      database: databaseMode,
       cache: riskCache.stats(),
       queue: scanQueue.stats(),
       policyChunks: rag.chunks.length,

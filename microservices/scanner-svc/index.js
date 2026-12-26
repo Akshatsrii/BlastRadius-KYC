@@ -10,11 +10,13 @@ const { LruCache } = require('../../cache');
 const { JobQueue } = require('../../queue');
 const { createScanService } = require('../../services/scanService');
 const { computeCompliancePosture } = require('../../compliance');
-const Scan = require('../../models/Scan');
-const Task = require('../../models/Task');
-const VaultToken = require('../../models/VaultToken');
+const DefaultScan = require('../../models/Scan');
+const DefaultTask = require('../../models/Task');
+const DefaultVaultToken = require('../../models/VaultToken');
+const { createPgPool } = require('../../db/pgPool');
+const { createPgModels } = require('../../db/pgRepositories');
 
-const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const OBJECT_ID_RE = /^(?:[a-f\d]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const VALID_STATUSES = new Set(['pending', 'approved', 'verified', 'rejected']);
 
 function isSupportedImageMagic(buf) {
@@ -32,8 +34,12 @@ function createScannerServiceApp({
   serviceSecret,
   vaultKey,
   scanImage = scanImageBuffer,
-  vaultModel = VaultToken,
+  vaultModel,
+  models = {},
 } = {}) {
+  const Scan = models.Scan || DefaultScan;
+  const Task = models.Task || DefaultTask;
+  const effectiveVault = vaultModel || models.VaultToken || DefaultVaultToken;
   if (!serviceSecret || serviceSecret.length < 32) {
     throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
   }
@@ -77,7 +83,7 @@ function createScannerServiceApp({
         },
       };
     });
-    await vaultModel.bulkWrite(ops);
+    await effectiveVault.bulkWrite(ops);
   }
 
   app.post('/internal/scan', guard, async (req, res) => {
@@ -292,7 +298,7 @@ function createScannerServiceApp({
 
   app.get('/internal/vault/:employeeId', guard, async (req, res) => {
     try {
-      const tokens = await vaultModel
+      const tokens = await effectiveVault
         .find({ employeeId: req.params.employeeId.trim() })
         .select('employeeId type blindHash createdAt -_id')
         .lean();
@@ -311,15 +317,22 @@ if (require.main === module) {
   const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
   const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
   const vaultKey = process.env.VAULT_KEY || process.env.JWT_SECRET;
-  const app = createScannerServiceApp({ serviceSecret, vaultKey });
 
-  mongoose
-    .connect(MONGO_URI)
-    .then(() => app.listen(PORT, HOST, () => console.log(`scanner-svc ready on ${HOST}:${PORT}`)))
-    .catch((err) => {
-      console.error('scanner-svc DB failed:', err.message);
-      process.exit(1);
-    });
+  (async () => {
+    let models = {};
+    if (process.env.DATABASE_URL) {
+      const pool = createPgPool(process.env.DATABASE_URL);
+      await pool.query('SELECT 1');
+      models = createPgModels(pool);
+    } else {
+      await mongoose.connect(MONGO_URI);
+    }
+    const app = createScannerServiceApp({ serviceSecret, vaultKey, models });
+    app.listen(PORT, HOST, () => console.log(`scanner-svc ready on ${HOST}:${PORT}`));
+  })().catch((err) => {
+    console.error('scanner-svc DB failed:', err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = { createScannerServiceApp };

@@ -13,12 +13,15 @@ const {
 const { createAuthRouter } = require('../../routes/auth');
 const { signServiceRequest } = require('../../packages/shared/serviceAuth');
 const { CircuitBreaker } = require('../../packages/shared/circuitBreaker');
-const User = require('../../models/User');
+const DefaultUser = require('../../models/User');
+const { createPgPool } = require('../../db/pgPool');
+const { createPgModels } = require('../../db/pgRepositories');
 
 function createGatewayApp({
   secret,
   serviceSecret,
   vaultKey,
+  User = DefaultUser,
   scannerUrl = process.env.SCANNER_SVC_URL || 'http://127.0.0.1:3001',
   aiRagUrl = process.env.AI_RAG_SVC_URL || 'http://127.0.0.1:3002',
   auditUrl = process.env.AUDIT_SVC_URL || 'http://127.0.0.1:3003',
@@ -206,19 +209,27 @@ if (require.main === module) {
   const HOST = process.env.HOST || '127.0.0.1';
   const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
   const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-  const app = createGatewayApp({
-    secret: process.env.JWT_SECRET,
-    serviceSecret,
-    vaultKey: process.env.VAULT_KEY || process.env.JWT_SECRET,
-  });
 
-  mongoose
-    .connect(MONGO_URI)
-    .then(() => app.listen(PORT, HOST, () => console.log(`gateway ready on ${HOST}:${PORT}`)))
-    .catch((err) => {
-      console.error('gateway DB failed:', err.message);
-      process.exit(1);
+  (async () => {
+    let User = DefaultUser;
+    if (process.env.DATABASE_URL) {
+      const pool = createPgPool(process.env.DATABASE_URL);
+      await pool.query('SELECT 1');
+      ({ User } = createPgModels(pool));
+    } else {
+      await mongoose.connect(MONGO_URI);
+    }
+    const app = createGatewayApp({
+      secret: process.env.JWT_SECRET,
+      serviceSecret,
+      vaultKey: process.env.VAULT_KEY || process.env.JWT_SECRET,
+      User,
     });
+    app.listen(PORT, HOST, () => console.log(`gateway ready on ${HOST}:${PORT}`));
+  })().catch((err) => {
+    console.error('gateway DB failed:', err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = { createGatewayApp };

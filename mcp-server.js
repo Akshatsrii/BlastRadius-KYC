@@ -9,10 +9,12 @@ const { analyzeBlastRadius, simulateEdgeCuts } = require('./graph');
 const { redactPii } = require('./security/piiGuard');
 const { verify } = require('./audit');
 const { runTriageAgent } = require('./agent');
-const Scan = require('./models/Scan');
-const Audit = require('./models/Audit');
-const Task = require('./models/Task');
-const AccessEdge = require('./models/AccessEdge');
+const DefaultScan = require('./models/Scan');
+const DefaultAudit = require('./models/Audit');
+const DefaultTask = require('./models/Task');
+const DefaultAccessEdge = require('./models/AccessEdge');
+const { createPgPool } = require('./db/pgPool');
+const { createPgModels } = require('./db/pgRepositories');
 
 function jsonResult(payload) {
   return {
@@ -20,15 +22,37 @@ function jsonResult(payload) {
   };
 }
 
+let cachedPgModels = null;
+
 function createMcpTools({
   rag = new PolicyRag(),
   auditKey = process.env.AUDIT_KEY || '',
-  ensureDb = async () => {
-    if (mongoose.connection.readyState !== 1) {
-      await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius');
-    }
-  },
+  models: injectedModels = {},
+  ensureDb,
 } = {}) {
+  let activeModels = {
+    Scan: injectedModels.Scan || DefaultScan,
+    Audit: injectedModels.Audit || DefaultAudit,
+    Task: injectedModels.Task || DefaultTask,
+    AccessEdge: injectedModels.AccessEdge || DefaultAccessEdge,
+  };
+
+  const connectDb =
+    ensureDb ||
+    (async () => {
+      if (process.env.DATABASE_URL) {
+        if (!cachedPgModels) {
+          const pool = createPgPool(process.env.DATABASE_URL);
+          await pool.query('SELECT 1');
+          cachedPgModels = createPgModels(pool);
+        }
+        activeModels = cachedPgModels;
+        return;
+      }
+      if (mongoose.connection.readyState !== 1) {
+        await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius');
+      }
+    });
   return {
     scan_text: async ({ mails }) => {
       const findings = scan(mails);
@@ -56,10 +80,10 @@ function createMcpTools({
     get_blast_radius: async ({ employeeId }) => {
       let edges = [];
       try {
-        await ensureDb();
-        edges = await AccessEdge.find().lean();
+        await connectDb();
+        edges = await activeModels.AccessEdge.find().lean();
       } catch {
-        // Fallback to default topology when MongoDB is unavailable
+        // Fallback to default topology when DB is unavailable
         edges = [];
       }
       return jsonResult(analyzeBlastRadius(employeeId, edges));
@@ -68,8 +92,8 @@ function createMcpTools({
     simulate_blast_cut: async ({ employeeId, cutEdges = [] }) => {
       let edges = [];
       try {
-        await ensureDb();
-        edges = await AccessEdge.find().lean();
+        await connectDb();
+        edges = await activeModels.AccessEdge.find().lean();
       } catch {
         edges = [];
       }
@@ -77,8 +101,8 @@ function createMcpTools({
     },
 
     get_risk_ranking: async () => {
-      await ensureDb();
-      const list = await Scan.aggregate([
+      await connectDb();
+      const list = await activeModels.Scan.aggregate([
         { $sort: { createdAt: -1 } },
         {
           $group: {
@@ -97,16 +121,16 @@ function createMcpTools({
       if (!auditKey || auditKey.length < 32) {
         return jsonResult({ error: 'AUDIT_KEY (32+ chars) not configured' });
       }
-      await ensureDb();
-      const entries = await Audit.find().sort({ seq: 1 }).lean();
+      await connectDb();
+      const entries = await activeModels.Audit.find().sort({ seq: 1 }).lean();
       return jsonResult({ entries: entries.length, firstBadIndex: verify(entries, auditKey) });
     },
 
     run_triage_agent: async ({ employeeId, goal }) => {
-      await ensureDb();
+      await connectDb();
       const report = await runTriageAgent(
         { employeeId, goal },
-        { Scan, Task, AccessEdge, rag }
+        { Scan: activeModels.Scan, Task: activeModels.Task, AccessEdge: activeModels.AccessEdge, rag }
       );
       return jsonResult(report);
     },

@@ -6,11 +6,13 @@ const { PolicyRag } = require('../../rag');
 const { analyzeBlastRadius, simulateEdgeCuts } = require('../../graph');
 const draftReminder = require('../../assist');
 const { runTriageAgent } = require('../../agent');
-const Scan = require('../../models/Scan');
-const Task = require('../../models/Task');
-const AccessEdge = require('../../models/AccessEdge');
+const DefaultScan = require('../../models/Scan');
+const DefaultTask = require('../../models/Task');
+const DefaultAccessEdge = require('../../models/AccessEdge');
+const { createPgPool } = require('../../db/pgPool');
+const { createPgModels } = require('../../db/pgRepositories');
 
-const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const OBJECT_ID_RE = /^(?:[a-f\d]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const NODE_ID_RE = /^[a-zA-Z0-9._:-]{1,80}$/;
 const ALLOWED_TYPES = new Set(['employee', 'mailbox', 'shared_drive', 'kyc_vault', 'crm_export']);
 const ALLOWED_RELATIONS = new Set(['owns_mailbox', 'reads_drive', 'exports_report', 'accesses_vault']);
@@ -20,7 +22,11 @@ function createAiRagServiceApp({
   rag = new PolicyRag(),
   draft = draftReminder,
   agentRunner = runTriageAgent,
+  models = {},
 } = {}) {
+  const Scan = models.Scan || DefaultScan;
+  const Task = models.Task || DefaultTask;
+  const AccessEdge = models.AccessEdge || DefaultAccessEdge;
   if (!serviceSecret || serviceSecret.length < 32) {
     throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
   }
@@ -178,15 +184,22 @@ if (require.main === module) {
   const HOST = process.env.HOST || '127.0.0.1';
   const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
   const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-  const app = createAiRagServiceApp({ serviceSecret });
 
-  mongoose
-    .connect(MONGO_URI)
-    .then(() => app.listen(PORT, HOST, () => console.log(`ai-rag-svc ready on ${HOST}:${PORT}`)))
-    .catch((err) => {
-      console.error('ai-rag-svc DB failed:', err.message);
-      process.exit(1);
-    });
+  (async () => {
+    let models = {};
+    if (process.env.DATABASE_URL) {
+      const pool = createPgPool(process.env.DATABASE_URL);
+      await pool.query('SELECT 1');
+      models = createPgModels(pool);
+    } else {
+      await mongoose.connect(MONGO_URI);
+    }
+    const app = createAiRagServiceApp({ serviceSecret, models });
+    app.listen(PORT, HOST, () => console.log(`ai-rag-svc ready on ${HOST}:${PORT}`));
+  })().catch((err) => {
+    console.error('ai-rag-svc DB failed:', err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = { createAiRagServiceApp };

@@ -1,6 +1,6 @@
 const express = require('express');
 
-const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const OBJECT_ID_RE = /^(?:[a-f\d]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const VALID_STATUSES = new Set(['pending', 'approved', 'verified', 'rejected']);
 
 function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
