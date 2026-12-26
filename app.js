@@ -8,6 +8,7 @@ const { PolicyRag } = require('./rag');
 const { MetricsCollector } = require('./metrics');
 const {
   securityAndTelemetry,
+  guardJsonAndPrototype,
   createExpensiveLimiter,
   createScanLimiter,
 } = require('./middleware/security');
@@ -45,6 +46,7 @@ module.exports = function createApp(
   }
 
   const app = express();
+  app.disable('x-powered-by');
   const riskCache = new LruCache({ maxEntries: 200, ttlMs: 30_000 });
   const revokedTokens = new LruCache({ maxEntries: 2000, ttlMs: 60 * 60_000 });
   const scanQueue = new JobQueue({ concurrency: 2, maxQueueSize: 50 });
@@ -56,6 +58,7 @@ module.exports = function createApp(
 
   app.use(express.json({ limit: '4mb' }));
   app.use(securityAndTelemetry(metrics));
+  app.use(guardJsonAndPrototype());
 
   app.use((req, res, next) => {
     const action = `${req.method} ${req.path}`;

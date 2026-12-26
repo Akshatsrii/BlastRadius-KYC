@@ -144,4 +144,24 @@ test('JWT revocation via /logout, strict CSP headers, DoS bounds, CSV CWE-1236, 
   assert.ok(codes.includes('AUDIT_CHAIN_TAMPERED'));
   assert.ok(codes.includes('AUTH_FAILURE_SPIKE'));
   assert.ok(codes.includes('RBAC_PROBE_DETECTED'));
+
+  // 7. HSTS / Cross-Origin headers, 415 non-JSON body rejection, and prototype-pollution guard
+  assert.ok(alertsRes.headers.get('strict-transport-security').includes('max-age=31536000'));
+  assert.strictEqual(alertsRes.headers.get('cross-origin-opener-policy'), 'same-origin');
+  assert.strictEqual(alertsRes.headers.get('x-powered-by'), null);
+
+  const nonJson = await fetch(`${base}/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain', Authorization: `Bearer ${scannerToken}` },
+    body: 'raw text',
+  });
+  assert.strictEqual(nonJson.status, 415);
+
+  const protoPayload = '{"employeeId":"emp-1","mails":[],"__proto__":{"polluted":true}}';
+  const protoRes = await fetch(`${base}/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${scannerToken}` },
+    body: protoPayload,
+  });
+  assert.strictEqual(protoRes.status, 400);
 });

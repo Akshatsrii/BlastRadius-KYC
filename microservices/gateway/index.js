@@ -6,6 +6,7 @@ const { MetricsCollector } = require('../../metrics');
 const { createRoleGuard } = require('../../middleware/auth');
 const {
   securityAndTelemetry,
+  guardJsonAndPrototype,
   createExpensiveLimiter,
   createScanLimiter,
 } = require('../../middleware/security');
@@ -26,6 +27,7 @@ function createGatewayApp({
   if (!serviceSecret || serviceSecret.length < 32) throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
 
   const app = express();
+  app.disable('x-powered-by');
   const revokedTokens = new LruCache({ maxEntries: 2000, ttlMs: 60 * 60_000 });
   const metrics = new MetricsCollector({ windowSize: 1000 });
   const allow = createRoleGuard(secret, revokedTokens);
@@ -97,6 +99,7 @@ function createGatewayApp({
 
   app.use(express.json({ limit: '4mb' }));
   app.use(securityAndTelemetry(metrics));
+  app.use(guardJsonAndPrototype());
 
   // Best-effort zero-trust audit forwarding on response finish
   app.use((req, res, next) => {
