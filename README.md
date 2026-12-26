@@ -4,7 +4,7 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** microservices & banking-grade prototype verified locally (`47` backend tests across `19` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
+**Status:** microservices & banking-grade prototype verified locally (`50` backend tests across `19` suites, `oxlint` `0` errors, Vite build, 4-microservice E2E `demo.js` flow, and live MCP stdio handshake).
 
 ---
 
@@ -98,7 +98,7 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | **Caching & Write Invalidation** | [cache.js](cache.js): $O(1)$ `Map`-based TTL LRU cache on `GET /risk` (`X-Cache: HIT \| MISS`), cleared on every scan | Single-node in-memory; multi-instance requires Redis |
 | **Async Queue & Backpressure** | [queue.js](queue.js): Bounded `JobQueue` (`concurrency: 2`, `maxQueueSize: 50` → `429`) via `POST /scan/async` | In-process queue; durable jobs require BullMQ + Redis |
 | **Batch Writes & DB Indexes** | [models/Scan.js](models/Scan.js) & [models/Task.js](models/Task.js) compound indexes; `Task.bulkWrite` in `app.js` | Aggregation scales cleanly per employee |
-| **Concurrency-Safe Audit Chain** | [audit.js](audit.js): `seq` unique index + HMAC-SHA256 + up to 5 `E11000` race retries | Tail truncation needs an external log anchor |
+| **Concurrency-Safe Audit Chain** | [audit.js](audit.js): `seq` unique index + HMAC-SHA256 + `E11000` race retries + SHA-256 Merkle root (`/audit/proof`) | Verifies tail truncation against anchored `merkleRoot` |
 | **Single Responsibility (SRP)** | Modular Express `routes/` (`auth`, `scan`, `risk`, `tasks`, `rag`, `audit`), `services/scanService.js`, `middleware/`, and split React `components/` | Core engines remain framework-agnostic |
 | **Open/Closed (OCP)** | [scanner.js](scanner.js) `detectors` table allows adding PII/secret rules without changing `scan()` | Policy parser assumes `## [POL-XX]` headings |
 | **Dependency Inversion (DIP)** | `createApp(..., { draft, scanImage, rag })`, `createScanService({ Scan, Task, riskCache })`, `createMcpTools({ rag, auditKey, ensureDb })` | Mongoose models are passed from `app.js` composition root |
@@ -109,33 +109,33 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 | Threat / Weakness | Implemented Defense | File |
 | :--- | :--- | :--- |
-| **Raw PII Leakage (DB / Logs / LLM)** | `Scan` persists `{ type, weight }` only; `Audit` skips request bodies; `ocr.js` discards raw text; `piiGuard` blocks raw PII egress | [security/piiGuard.js](security/piiGuard.js), [scanner.js](scanner.js) |
-| **Compromised / Logged-out JWT Reuse** | `jti` claim + `POST /logout` server-side TTL revocation cache (`HS256` pinned) | [middleware/auth.js](middleware/auth.js), [routes/auth.js](routes/auth.js) |
-| **Prompt Injection & LLM/OCR Abuse** | Control-pattern filtering on agent `goal`, PNG/JPEG/WEBP magic-byte validation, and per-route rate limits | [routes/scan.js](routes/scan.js), [middleware/security.js](middleware/security.js) |
-| **ReDoS / Oversized Mail DoS** | Hard caps (`MAX_MAILS = 500`, `MAX_MAIL_CHARS = 50,000`, `100k` scanner slice) | [routes/scan.js](routes/scan.js), [scanner.js](scanner.js) |
+| **Raw PII Leakage & Evasion (DB / Logs / LLM)** | `Scan` persists zero raw PII; Unicode NFKC + zero-width stripping blocks DLP evasion; `POST /scan/redact` sanitizes threads in memory | [security/piiGuard.js](security/piiGuard.js), [scanner.js](scanner.js) |
+| **Compromised / Logged-out JWT Reuse** | `jti` claim, pinned `HS256` + `iss`/`aud` validation, `/logout` & `/password/change` session revocation | [middleware/auth.js](middleware/auth.js), [routes/auth.js](routes/auth.js) |
+| **Prompt Injection & LLM/OCR Abuse** | Normalized injection filtering on agent `goal`, PNG/JPEG/WEBP magic-byte validation, and per-route rate limits | [routes/scan.js](routes/scan.js), [middleware/security.js](middleware/security.js) |
+| **ReDoS, Non-JSON & Prototype Pollution** | Mail size caps (`500` / `50k`), `415` non-JSON rejection, and recursive `__proto__` / `constructor` blocker (`400`) | [routes/scan.js](routes/scan.js), [middleware/security.js](middleware/security.js) |
 | **CSV Formula Injection (CWE-1236)** | Leading `[=+\-@\t\r]` prefixed with `'` on `/audit/export?format=csv` | [routes/audit.js](routes/audit.js) |
-| **Brute-Force / Compromised Account** | 5-attempt account lockout (`423 Locked`), optional RFC-6238 TOTP 2FA (`/mfa/setup`, `/mfa/verify`), `/audit/alerts` | [routes/auth.js](routes/auth.js), [security/totp.js](security/totp.js) |
-| **At-Rest Vault & Service Spoofing** | AES-256-GCM encrypted `VaultToken` + HMAC blind indexing; zero-trust `x-service-signature` (`±30s` replay guard) + `CircuitBreaker` | [security/cryptoVault.js](security/cryptoVault.js), [packages/shared/serviceAuth.js](packages/shared/serviceAuth.js) |
-| **Clickjacking / MIME Sniffing** | `CSP: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Cache-Control: no-store` | [middleware/security.js](middleware/security.js) |
+| **Brute-Force / Timing Enumeration** | Constant-time dummy Argon2 verify, 5-attempt lockout (`423`), RFC-6238 TOTP 2FA, `/audit/alerts` | [routes/auth.js](routes/auth.js), [security/totp.js](security/totp.js) |
+| **At-Rest Vault & Service Spoofing** | HKDF-SHA256 domain-separated AES-256-GCM (`v2`) `VaultToken` + HMAC blind indexing; zero-trust `x-service-signature` + `CircuitBreaker` | [security/cryptoVault.js](security/cryptoVault.js), [packages/shared/serviceAuth.js](packages/shared/serviceAuth.js) |
+| **Clickjacking / Transport / Isolation** | `Strict-Transport-Security`, `CSP`, `COOP: same-origin`, `CORP: same-origin`, `X-Frame-Options: DENY`, `nosniff` | [middleware/security.js](middleware/security.js) |
 
 ---
 
 ## Features
 
-- [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), Luhn-checksum Payment Cards (`CARD`), PAN (`space`/`-`/case-insensitive + TitleCase guard), Indian `PHONE`, `IFSC`, `UPI_ID` (Indian PSP handles), context-guarded `PASSPORT`, password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication; raw values are never returned or persisted.
-- [x] **Autonomous Security Triage AI Agent** ([agent.js](agent.js), [routes/agent.js](routes/agent.js)): Bounded multi-step tool-calling agent (`POST /agent/triage`) combining exposure lookup, BFS blast radius, pending tasks, hybrid Policy RAG, and least-privilege edge-cut prioritization (Anthropic tool loop when keyed, deterministic multi-tool planner fallback otherwise).
+- [x] **PII & Secret Scanner** ([scanner.js](scanner.js), [entropy.js](entropy.js)): Verhoeff-checksum Aadhaar (`space`/`-`/`.` + order-prefix guard), Luhn-checksum Payment Cards (`CARD`), PAN (`space`/`-`/case-insensitive + TitleCase guard), Indian `PHONE`, `IFSC`, `UPI_ID` (Indian PSP handles), context-guarded `PASSPORT` & `BANK_ACCOUNT`, password hygiene, and **Shannon-entropy API secret detection** (`sk-...`, `ghp_...`, `AKIA...`) with cross-mail deduplication and zero-PII location provenance (`mailIndex`, `line`, `severity`).
+- [x] **Autonomous Security Triage AI Agent** ([agent.js](agent.js), [routes/agent.js](routes/agent.js)): Bounded multi-step tool-calling agent (`POST /agent/triage`) combining exposure lookup, BFS blast radius, pending tasks, hybrid Policy RAG, MITRE ATT&CK TTPs, impacted compliance controls, and least-privilege edge-cut prioritization.
 - [x] **Blast Radius Graph, What-If Simulator & Risk Timeline** ([graph.js](graph.js), [models/AccessEdge.js](models/AccessEdge.js)): Adjacency-list + **BFS shortest-path reachability** ($O(V + E)$), interactive **What-If Edge Cut Simulator** (`POST /blast-radius/:employeeId/simulate`), edge revocation (`DELETE /graph/edges`), plus chronological scan history & spike detection (`GET /risk/:employeeId/history`).
 - [x] **Hybrid Policy RAG (BM25 + Cosine + RRF)** ([rag.js](rag.js), [policies/kyc-retention.md](policies/kyc-retention.md)): Inverted-index **BM25 + TF-IDF Cosine Similarity + Reciprocal Rank Fusion (RRF)** with domain synonym expansion over 11 banking KYC, DPDP Act 2023, PCI-DSS & secret-rotation policies (`POST /rag/query`).
 - [x] **Banking Regulatory Compliance Posture Engine** ([compliance.js](compliance.js)): Maps live exposures, SLA timers, and audit-chain integrity to **UIDAI / DPDP Act 2023**, **RBI KYC Master Direction**, **PCI-DSS v4.0**, and **CERT-In 2022** controls (`GET /compliance/posture`).
 - [x] **O(1) TTL LRU Cache & Write Invalidation** ([cache.js](cache.js)): Caches `GET /risk` (`X-Cache: HIT | MISS`) and invalidates on any scan.
 - [x] **Bounded Async Scan Queue** ([queue.js](queue.js)): Worker queue with backpressure (`POST /scan/async` → `202`, `GET /jobs/:id`).
 - [x] **OCR Image Scan Endpoint** ([ocr.js](ocr.js), `POST /scan/image`): `sharp` + `tesseract.js` scan; discards image and raw OCR text immediately.
-- [x] **Tamper-Evident Audit Hash Chain & CSV Export** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining (`GET /audit/verify`, `GET /audit/logs`, `GET /audit/export?format=csv`).
-- [x] **SRE Telemetry & Security Headers** ([metrics.js](metrics.js), [middleware/security.js](middleware/security.js)): Circular ring-buffer `p50`/`p95`/`p99` latency metrics (`GET /metrics`, `GET /metrics/prometheus`), `X-Request-Id` correlation, `nosniff`, `DENY`, and graceful `SIGINT`/`SIGTERM` shutdown.
+- [x] **Tamper-Evident Audit Hash Chain, Merkle Proof & CSV Export** ([audit.js](audit.js), [models/Audit.js](models/Audit.js)): Sequential `seq` + HMAC-SHA256 chaining + SHA-256 Merkle root anchoring (`GET /audit/verify`, `GET /audit/proof`, `GET /audit/logs`, `GET /audit/export?format=csv`).
+- [x] **SRE Telemetry & Security Headers** ([metrics.js](metrics.js), [middleware/security.js](middleware/security.js)): Circular ring-buffer `p50`/`p95`/`p99` latency metrics (`GET /metrics`, `GET /metrics/prometheus`), `X-Request-Id` correlation, HSTS, COOP/CORP, `nosniff`, `DENY`, `415` JSON validation, and prototype-pollution blocking.
 - [x] **4-Eyes Remediation Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): Severity-based SLA timers (`2h–72h`), dual-control (`POST /tasks/:id/co-approve`), false-positive rejection (`POST /tasks/:id/reject`), and `pending` → `approved` → `verified` (or reopened `pending`) rescan state machine.
-- [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 7 tools (`scan_text`, `query_security_policy`, `get_blast_radius`, `simulate_blast_cut`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
+- [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 8 tools (`scan_text`, `redact_text`, `query_security_policy`, `get_blast_radius`, `simulate_blast_cut`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
 - [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, Regulatory Compliance Posture tab, risk table + spike history, interactive SVG What-If Blast Radius simulator, 4-eyes task approvals/SLAs, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`47` tests across `19` suites).
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`50` tests across `19` suites).
 - [x] **Zero-Trust Microservices (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end with HMAC service auth, AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
 - [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
 - [ ] **Live Anthropic API verification:** `assist.js` + `POST /tasks/:id/draft` verified with mocked client; live `claude-sonnet-5-5` call requires setting `ANTHROPIC_API_KEY` in `.env`.
@@ -147,9 +147,12 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET /health` | Public | Cache, queue, and policy-chunk telemetry |
-| `POST /login` | Public (rate-limited) | Argon2id check → 1h JWT (`jti`) + `{ username, role }` |
+| `POST /login` | Public (rate-limited) | Constant-time Argon2id check + TOTP MFA → 1h JWT (`jti`, `iss`, `aud`) |
+| `GET /session` | `admin`, `scanner` | Current authenticated user, MFA status, and token expiration |
+| `POST /password/change` | `admin`, `scanner` | Password policy check + Argon2id rotation + immediate JWT revocation |
 | `POST /logout` | `admin`, `scanner` | Revoke current JWT `jti` immediately |
 | `POST /scan` | `scanner` | Sync scan, `Task.bulkWrite`, rescan verification, cache invalidation |
+| `POST /scan/redact` | `scanner`, `admin` | Zero-persistence in-memory PII redaction (`[REDACTED:TYPE]`) |
 | `POST /scan/async` | `scanner` | Enqueue scan on bounded `JobQueue` (`202 Accepted`) |
 | `POST /scan/image` | `scanner` | Sharp + Tesseract OCR scan on base64 image (raw text discarded) |
 | `GET /jobs/:id` | `scanner`, `admin` | Poll async scan job status |
@@ -168,6 +171,7 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | `POST /tasks/:id/draft` | `admin` | Draft reminder with Claude + Policy RAG citations |
 | `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
 | `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
+| `GET /audit/proof` | `admin` | Return SHA-256 Merkle ledger root & head sequence anchor |
 | `GET /audit/alerts` | `admin` | Detect `401`/`403` spikes, `5xx` errors, and chain tampering |
 | `GET /audit/logs` | `admin` | Paginated latest audit trail entries |
 | `GET /audit/export` | `admin` | Export chained audit logs (`?format=csv` or JSON) |
@@ -232,7 +236,7 @@ BlastRadius/
 npm install
 cd client && npm install && cd ..
 cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 47 tests across 19 suites
+npm test               # runs 50 tests across 19 suites
 node seed.js scanner1 MyLongPass123 scanner
 node seed.js admin1 MyLongPass456 admin
 npm start              # single-process server
@@ -299,7 +303,7 @@ node demo.js
 
 - Pattern matching misses reworded/obfuscated secrets and all-letter passwords without symbols/digits (`admin password: mysecretpass`), while `pass is <year>` prose can still false-positive.
 - Risk weights and default graph topology counts are synthetic assumptions, not validated on real bank telemetry.
-- Audit hash chain uses unique `seq` numbers with up to 5 duplicate-key retries and detects mid-log tampering, not truncation of newest tail entries without an external anchor.
+- Audit hash chain uses unique `seq` numbers with up to 5 duplicate-key retries; tail truncation is detectable when comparing `/audit/proof` `merkleRoot` against an external anchor (SIEM/WORM storage).
 - Partial-mailbox rescans can prematurely mark approved tasks `verified`; each scan is assumed to cover the full mailbox.
 - Cleanup is simulated; the system does not delete real emails or prevent account compromise without MFA and monitoring.
 

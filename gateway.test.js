@@ -109,6 +109,20 @@ test('Banking API Gateway orchestrates 3 zero-trust microservices and trips circ
   assert.strictEqual(simRes.status, 200);
   assert.strictEqual((await simRes.json()).reduction.recordsSaved, 5150);
 
+  const redactRes = await fetch(`${gwBase}/scan/redact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${scannerToken}` },
+    body: JSON.stringify({ mails: ['PAN ABCDE1234F'] }),
+  });
+  assert.strictEqual(redactRes.status, 200);
+  assert.strictEqual((await redactRes.json()).redactedMails[0], 'PAN [REDACTED:PAN]');
+
+  const proofRes = await fetch(`${gwBase}/audit/proof`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.strictEqual(proofRes.status, 200);
+  assert.strictEqual((await proofRes.json()).merkleRoot.length, 64);
+
   // 4. Close ai-rag-svc -> CircuitBreaker opens after 3 failures and returns 503 fast
   await new Promise((resolve) => aiSrv.close(resolve));
   for (let i = 0; i < 3; i += 1) {
