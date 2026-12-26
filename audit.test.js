@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Audit = require('./models/Audit');
-const { record, verify } = require('./audit');
+const { record, verify, computeMerkleRoot, buildAuditProof } = require('./audit');
 
 const key = 'k'.repeat(32);
 
@@ -71,4 +71,30 @@ test('detects tampered entry, deleted middle entry, wrong key, and seq gap', asy
   assert.strictEqual(verify(deletedMiddle, key), 1);
 
   assert.strictEqual(verify(stored, 'w'.repeat(32)), 0);
+});
+
+test('Merkle root anchor detects tail truncation cleanly', async (t) => {
+  const stored = [];
+  t.mock.method(Audit, 'findOne', () => ({
+    sort: async () => (stored.length ? stored[stored.length - 1] : null),
+  }));
+  t.mock.method(Audit, 'create', async (doc) => {
+    stored.push(doc);
+    return doc;
+  });
+
+  await record({ username: 'scanner1', action: 'POST /login', status: 200 }, key);
+  await record({ username: 'admin1', action: 'GET /risk', status: 200 }, key);
+  await record({ username: 'admin1', action: 'GET /audit/proof', status: 200 }, key);
+
+  const fullProof = buildAuditProof(stored, key);
+  const truncatedProof = buildAuditProof(stored.slice(0, 2), key);
+
+  assert.strictEqual(fullProof.chainIntact, true);
+  assert.strictEqual(fullProof.headSeq, 3);
+  assert.strictEqual(fullProof.merkleRoot.length, 64);
+  // Even though truncated chain passes verify(), Merkle anchor exposes missing tail entry
+  assert.strictEqual(truncatedProof.chainIntact, true);
+  assert.notStrictEqual(fullProof.merkleRoot, truncatedProof.merkleRoot);
+  assert.strictEqual(computeMerkleRoot([]).length, 64);
 });

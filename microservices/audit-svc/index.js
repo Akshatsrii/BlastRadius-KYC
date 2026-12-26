@@ -3,7 +3,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { verifyServiceAuth } = require('../../packages/shared/serviceAuth');
 const Audit = require('../../models/Audit');
-const { record, verify } = require('../../audit');
+const { record, verify, buildAuditProof } = require('../../audit');
 
 function csvEscape(val) {
   let str = String(val ?? '');
@@ -46,6 +46,15 @@ function createAuditServiceApp({ auditKey, serviceSecret }) {
     try {
       const entries = await Audit.find().sort({ seq: 1 }).lean();
       return res.json({ entries: entries.length, firstBadIndex: verify(entries, auditKey) });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/internal/audit/proof', guard, async (_req, res) => {
+    try {
+      const entries = await Audit.find().sort({ seq: 1 }).lean();
+      return res.json(buildAuditProof(entries, auditKey));
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

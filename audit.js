@@ -44,4 +44,41 @@ function verify(entries, key) {
   );
 }
 
-module.exports = { record, verify };
+function sha256Hex(val) {
+  return crypto.createHash('sha256').update(String(val)).digest('hex');
+}
+
+/**
+ * Computes a deterministic SHA-256 binary Merkle root over audit entry hashes
+ * so external compliance anchors detect tail truncation as well as mid-log edits.
+ */
+function computeMerkleRoot(entries = []) {
+  if (!entries.length) return sha256Hex('EMPTY_AUDIT_LEDGER');
+  let level = entries.map((e) => String(e.hash || ''));
+  while (level.length > 1) {
+    const next = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i];
+      const right = level[i + 1] || left;
+      next.push(sha256Hex(`${left}:${right}`));
+    }
+    level = next;
+  }
+  return level[0];
+}
+
+function buildAuditProof(entries, key) {
+  const firstBadIndex = verify(entries, key);
+  const head = entries[entries.length - 1] || null;
+  return {
+    entries: entries.length,
+    firstBadIndex,
+    chainIntact: firstBadIndex === -1,
+    headSeq: head ? head.seq : 0,
+    headHash: head ? head.hash : '',
+    merkleRoot: computeMerkleRoot(entries),
+    anchoredAt: new Date().toISOString(),
+  };
+}
+
+module.exports = { record, verify, computeMerkleRoot, buildAuditProof };

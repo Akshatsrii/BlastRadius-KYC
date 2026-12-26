@@ -193,6 +193,7 @@ function createGatewayApp({
 
   // Audit Ledger Service routes
   app.get('/audit/verify', allow('admin'), proxyHandler('audit', auditUrl, 'GET', () => '/internal/audit/verify'));
+  app.get('/audit/proof', allow('admin'), proxyHandler('audit', auditUrl, 'GET', () => '/internal/audit/proof'));
   app.get('/audit/logs', allow('admin'), proxyHandler('audit', auditUrl, 'GET', (req) => `/internal/audit/logs?limit=${encodeURIComponent(req.query.limit || 25)}`));
   app.get('/audit/alerts', allow('admin'), proxyHandler('audit', auditUrl, 'GET', () => '/internal/audit/alerts'));
   app.get('/audit/export', allow('admin'), proxyHandler('audit', auditUrl, 'GET', (req) => `/internal/audit/export?format=${encodeURIComponent(req.query.format || 'json')}`));

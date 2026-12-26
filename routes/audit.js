@@ -1,4 +1,5 @@
 const express = require('express');
+const { buildAuditProof } = require('../audit');
 
 function csvEscape(val) {
   let str = String(val ?? '');
@@ -21,6 +22,16 @@ function createAuditRouter({ allow, Audit, auditKey, verify }) {
       });
     } catch (err) {
       console.error('Audit verify error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  router.get('/audit/proof', allow('admin'), async (_req, res) => {
+    try {
+      const entries = await Audit.find().sort({ seq: 1 }).lean();
+      return res.json(buildAuditProof(entries, auditKey));
+    } catch (err) {
+      console.error('Audit proof error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });
