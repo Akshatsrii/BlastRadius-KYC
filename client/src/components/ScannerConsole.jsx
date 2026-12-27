@@ -107,7 +107,7 @@ export default function ScannerConsole({ auth, onLogout }) {
   const [copiedRedact, setCopiedRedact] = useState(false);
   const [asyncJob, setAsyncJob] = useState(null);
 
-  const [ocrPreview, setOcrPreview] = useState('/assets/aadhaar-sample.png');
+  const [ocrPreview, setOcrPreview] = useState('/assets/aadhaar-demo.png');
   const [ocrOutput, setOcrOutput] = useState(null);
   const [hasUploadedOcr, setHasUploadedOcr] = useState(false);
   const [ocrError, setOcrError] = useState('');
@@ -330,7 +330,7 @@ export default function ScannerConsole({ auth, onLogout }) {
     : [
         { label: 'Aadhaar Number', value: 'XXXX-XXXX-1234', level: 'High', icon: 'id' },
         { label: 'PAN Number', value: 'ABCDE••••F', level: 'Medium', icon: 'card' },
-        { label: 'Date of Birth', value: '01/01/1990', level: 'Low', icon: 'card' },
+        { label: 'Date of Birth', value: 'XX/XX/XXXX', level: 'Low', icon: 'card' },
       ];
 
   const hasLiveData = Boolean(scanOutput || ocrOutput);

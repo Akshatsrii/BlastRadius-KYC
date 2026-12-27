@@ -126,7 +126,11 @@ module.exports = function createApp(
     app.use((req, res, next) => {
       if (req.method === 'GET') {
         res.setHeader('Content-Security-Policy', uiCsp);
-        res.setHeader('Cache-Control', req.path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-store');
+        const isHashedBundle = /^\/assets\/index-[A-Za-z0-9_-]+\.(js|css)$/.test(req.path);
+        res.setHeader(
+          'Cache-Control',
+          isHashedBundle ? 'public, max-age=31536000, immutable' : req.path.startsWith('/assets/') ? 'public, max-age=300' : 'no-store'
+        );
       }
       next();
     });
