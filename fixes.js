@@ -17,6 +17,12 @@ const RULES = {
     slaHours: 48,
     dualControlRequired: false,
   },
+  AADHAAR_VID: {
+    action: 'Aadhaar 16-digit VID exposure ko KYC vault mein mask karke email thread se hatao',
+    severity: 'medium',
+    slaHours: 48,
+    dualControlRequired: false,
+  },
   DOB: {
     action: 'KYC Date of Birth exposure ko encrypted vault ke bahar share hone se roko',
     severity: 'low',

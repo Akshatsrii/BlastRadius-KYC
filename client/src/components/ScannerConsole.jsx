@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
 import InteractiveSparkline from './InteractiveSparkline';
 import SocShell from './SocShell';
 
 const FINDING_META = {
-  AADHAAR: { label: 'Aadhaar Number', masked: 'xxxx-xxxx-1234', level: 'High', icon: 'id' },
-  AADHAAR_UNVERIFIED: { label: 'Aadhaar Card No.', masked: 'xxxx-xxxx-••••', level: 'High', icon: 'id' },
+  AADHAAR: { label: 'Aadhaar Number', masked: 'XXXX-XXXX-•••• (OCR)', level: 'High', icon: 'id' },
+  AADHAAR_UNVERIFIED: { label: 'Aadhaar Card No.', masked: 'XXXX-XXXX-•••• (KYC)', level: 'High', icon: 'id' },
   AADHAAR_MASKED: { label: 'Masked Aadhaar', masked: 'XXXX-XXXX-1234', level: 'Medium', icon: 'id' },
+  AADHAAR_VID: { label: 'Aadhaar Virtual ID', masked: 'XXXX-XXXX-XXXX-••••', level: 'Medium', icon: 'id' },
   DOB: { label: 'Date of Birth', masked: 'DD/MM/YYYY (KYC)', level: 'Low', icon: 'card' },
   PASSWORD: { label: 'Exposed Password', masked: '•••••••• (Credential)', level: 'High', icon: 'key' },
   API_SECRET: { label: 'API Secret / Token', masked: 'sk-••••-redacted', level: 'High', icon: 'key' },
@@ -19,13 +20,13 @@ const FINDING_META = {
   IFSC: { label: 'IFSC Code', masked: 'SBIN0••••34', level: 'Low', icon: 'card' },
 };
 
-const BLAST_BARS = [
-  { x: 2, y: 22, h: 20, label: 'Mail', val: '180 rec' },
-  { x: 14, y: 14, h: 28, label: 'CRM', val: '310 rec' },
-  { x: 26, y: 24, h: 18, label: 'Tickets', val: '140 rec' },
-  { x: 38, y: 20, h: 22, label: 'Drive', val: '260 rec' },
-  { x: 50, y: 10, h: 32, label: 'Vault', val: '520 rec' },
-  { x: 62, y: 2, h: 40, label: 'Total', val: '1.2K rec', accent: true },
+const BASE_BARS = [
+  { x: 2, y: 22, h: 20, label: 'Mail' },
+  { x: 14, y: 14, h: 28, label: 'CRM' },
+  { x: 26, y: 24, h: 18, label: 'Tickets' },
+  { x: 38, y: 20, h: 22, label: 'Drive' },
+  { x: 50, y: 10, h: 32, label: 'Vault' },
+  { x: 62, y: 2, h: 40, label: 'Total', accent: true },
 ];
 
 async function compressImageForOcr(file) {
@@ -35,7 +36,8 @@ async function compressImageForOcr(file) {
     reader.onerror = () => reject(new Error('File read failed'));
     reader.readAsDataURL(file);
   });
-  if (file.size <= 350 * 1024) return dataUrl;
+  const supportedDirect = /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(dataUrl);
+  if (supportedDirect && file.size <= 350 * 1024) return dataUrl;
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -107,9 +109,13 @@ export default function ScannerConsole({ auth, onLogout }) {
 
   const [ocrPreview, setOcrPreview] = useState('/assets/aadhaar-sample.png');
   const [ocrOutput, setOcrOutput] = useState(null);
+  const [hasUploadedOcr, setHasUploadedOcr] = useState(false);
+  const [ocrError, setOcrError] = useState('');
   const [ocrScanning, setOcrScanning] = useState(false);
   const [ocrDurationSec, setOcrDurationSec] = useState('1.2');
   const [showOcrDetails, setShowOcrDetails] = useState(false);
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const [backendDb, setBackendDb] = useState('Live');
   const [hoveredBar, setHoveredBar] = useState(null);
 
   const [scansToday, setScansToday] = useState(12480);
@@ -121,6 +127,22 @@ export default function ScannerConsole({ auth, onLogout }) {
 
   const imageInputRef = useRef(null);
   const textFileInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/health')
+      .then(({ data }) => {
+        if (active && data?.database) {
+          setBackendDb(data.database === 'neon-postgres' ? 'Live • Neon DB' : 'Live');
+        }
+      })
+      .catch(() => {
+        // leave default Live label if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function runAction(fn) {
     setError('');
@@ -223,6 +245,9 @@ export default function ScannerConsole({ auth, onLogout }) {
     if (!file) return;
     runAction(async () => {
       setOcrScanning(true);
+      setHasUploadedOcr(true);
+      setOcrOutput(null);
+      setOcrError('');
       const t0 = performance.now();
       try {
         const base64 = await compressImageForOcr(file);
@@ -238,12 +263,19 @@ export default function ScannerConsole({ auth, onLogout }) {
         const highCnt = data.findings.filter((f) => (FINDING_META[f.type]?.level || 'Medium') === 'High').length;
         setRecentEvents((prev) => [
           {
-            text: `OCR scan completed — ${data.findings.length} PII found (Conf: ${data.confidence}%, High: ${highCnt})`,
+            text: `OCR scan (${scanEmpId}) — ${data.findings.length} PII found (Conf: ${data.confidence}%, Risk: +${data.risk}, High: ${highCnt})`,
             time: 'Just now',
-            status: 'Success',
+            status: data.findings.length > 0 ? 'Persisted' : 'Clean',
           },
-          ...prev.slice(0, 3),
+          ...prev.slice(0, 4),
         ]);
+      } catch (err) {
+        setOcrError(err.message || 'OCR request failed');
+        setRecentEvents((prev) => [
+          { text: `OCR upload failed: ${err.message}`, time: 'Just now', status: 'Error' },
+          ...prev.slice(0, 4),
+        ]);
+        throw err;
       } finally {
         setOcrScanning(false);
       }
@@ -290,19 +322,42 @@ export default function ScannerConsole({ auth, onLogout }) {
 
   const filteredFindings = displayedMailboxFindings;
 
-  const displayedOcrFindings = ocrOutput
-    ? ocrOutput.findings.map((f) => {
+  const displayedOcrFindings = hasUploadedOcr
+    ? (ocrOutput?.findings || []).map((f) => {
         const meta = FINDING_META[f.type] || { label: f.type, masked: 'Masked in Vault', level: 'Medium', icon: 'card' };
-        return { label: meta.label, value: meta.masked, level: meta.level, icon: meta.icon };
+        return { label: meta.label, value: `${meta.masked} (+${f.weight} risk)`, level: meta.level, icon: meta.icon };
       })
     : [
-        { label: 'Aadhaar Number', value: 'xxxx xxxx 1234', level: 'High', icon: 'id' },
+        { label: 'Aadhaar Number', value: 'XXXX-XXXX-1234', level: 'High', icon: 'id' },
         { label: 'PAN Number', value: 'ABCDE••••F', level: 'Medium', icon: 'card' },
-        { label: 'Date of Birth', value: '21/02/2004', level: 'Low', icon: 'card' },
+        { label: 'Date of Birth', value: '01/01/1990', level: 'Low', icon: 'card' },
       ];
 
-  const highRiskTotal = (scanOutput?.findings || []).filter((f) => (FINDING_META[f.type]?.level || 'Medium') === 'High').length || 3;
-  const activeRisk = scanOutput?.risk ?? ocrOutput?.risk ?? 12;
+  const hasLiveData = Boolean(scanOutput || ocrOutput);
+  const liveHighCount =
+    (scanOutput?.findings || []).filter((f) => (FINDING_META[f.type]?.level || 'Medium') === 'High').length +
+    (ocrOutput?.findings || []).filter((f) => (FINDING_META[f.type]?.level || 'Medium') === 'High').length;
+  const highRiskTotal = hasLiveData ? liveHighCount : 3;
+
+  const activeRisk = hasLiveData ? (scanOutput?.risk || 0) + (ocrOutput?.risk || 0) : 12;
+  const complianceScore = hasLiveData ? Math.max(42, Number((100 - activeRisk * 1.15).toFixed(1))) : 98.7;
+  const complianceGrade =
+    complianceScore >= 90 ? 'A' : complianceScore >= 75 ? 'B' : complianceScore >= 60 ? 'C' : 'D';
+  const ringDashOffset = Math.round(163 - (163 * complianceScore) / 100);
+  const postureToneColor = complianceScore >= 90 ? '#16a34a' : complianceScore >= 75 ? '#d97706' : '#dc2626';
+  const blastStatusLabel = activeRisk >= 20 ? 'High' : activeRisk >= 13 ? 'Moderate' : 'Low';
+  const exposedRecordsK = ((1200 + activeRisk * 45) / 1000).toFixed(1);
+  const blastBars = BASE_BARS.map((b, i) => {
+    const scaleFactor = hasLiveData ? Math.min(1.25, 0.75 + activeRisk / 35) : 1;
+    const h = Math.min(42, Math.max(6, Math.round(b.h * scaleFactor)));
+    const recCount = Math.round((120 + i * 95) * (1 + activeRisk / 20));
+    return {
+      ...b,
+      h,
+      y: 44 - h,
+      val: b.accent ? `${exposedRecordsK}K rec` : `${recCount} rec`,
+    };
+  });
 
   const scannerNavItems = [
     {
@@ -418,7 +473,7 @@ export default function ScannerConsole({ auth, onLogout }) {
   ];
 
   return (
-    <SocShell auth={auth} navItems={scannerNavItems} activeNav={navSection} onLogout={onLogout}>
+    <SocShell auth={auth} navItems={scannerNavItems} activeNav={navSection} onLogout={onLogout} liveLabel={backendDb}>
       <div className="soc-title-kpi-row">
             <div className="soc-page-title">
               <div className="soc-title-icon">
@@ -477,7 +532,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                 </div>
                 <div className="spark-body">
                   <div>
-                    <div className="spark-val">98.7%</div>
+                    <div className="spark-val">{complianceScore}%</div>
                     <div className="spark-lbl">Compliance Score</div>
                   </div>
                   <InteractiveSparkline tone="blue" stroke="#2563eb" fill="#bfdbfe" unitLabel="score" />
@@ -685,7 +740,15 @@ export default function ScannerConsole({ auth, onLogout }) {
                   </div>
 
                   <div className="soc-detected-list">
-                    {displayedOcrFindings.length === 0 ? (
+                    {ocrScanning ? (
+                      <div className="soc-detected-empty">
+                        Preprocessing image &amp; extracting masked KYC tokens via Sharp + Tesseract...
+                      </div>
+                    ) : ocrError ? (
+                      <div className="soc-detected-empty">
+                        OCR failed: {ocrError}
+                      </div>
+                    ) : displayedOcrFindings.length === 0 ? (
                       <div className="soc-detected-empty">
                         No KYC patterns extracted from this image. Try a sharp front-view Aadhaar or PAN card.
                       </div>
@@ -705,19 +768,34 @@ export default function ScannerConsole({ auth, onLogout }) {
                 </div>
               </div>
 
-              <div className={`soc-ocr-banner ${ocrOutput && ocrOutput.findings.length === 0 ? 'warn' : ''}`}>
-                <span className="soc-check-circle">{ocrScanning ? '…' : ocrOutput && ocrOutput.findings.length === 0 ? '!' : '✓'}</span>
+              <div
+                className={`soc-ocr-banner ${
+                  ocrError ? 'err' : ocrOutput && ocrOutput.findings.length === 0 ? 'warn' : ''
+                }`}
+              >
+                <span className="soc-check-circle">
+                  {ocrScanning ? '…' : ocrError ? '✕' : ocrOutput && ocrOutput.findings.length === 0 ? '!' : '✓'}
+                </span>
                 <div>
                   <div className="soc-banner-title">
                     {ocrScanning
                       ? 'Analyzing KYC Document with OCR...'
-                      : ocrOutput && ocrOutput.findings.length === 0
-                        ? 'OCR Completed — Clean / Unmatched Image'
-                        : 'OCR Completed Successfully!'}
+                      : ocrError
+                        ? 'OCR Scan Failed'
+                        : ocrOutput && ocrOutput.findings.length === 0
+                          ? 'OCR Completed — Clean / Unmatched Image'
+                          : 'OCR Completed Successfully!'}
                   </div>
                   <div className="soc-banner-sub">
-                    Processed in {ocrDurationSec}s • {displayedOcrFindings.length} PII elements detected
-                    {ocrOutput ? ` • Confidence ${ocrOutput.confidence}% (Risk ${ocrOutput.risk})` : ' (Synthetic Sample)'}
+                    {ocrError
+                      ? ocrError
+                      : `Processed in ${ocrDurationSec}s • ${displayedOcrFindings.length} PII elements detected${
+                          ocrOutput
+                            ? ` • Confidence ${ocrOutput.confidence}% • Risk +${ocrOutput.risk} (Saved to DB)`
+                            : hasUploadedOcr
+                              ? ' • Uploading to OCR engine...'
+                              : ' (Synthetic Sample)'
+                        }`}
                   </div>
                 </div>
               </div>
@@ -758,17 +836,21 @@ export default function ScannerConsole({ auth, onLogout }) {
             <section className="soc-card soc-mini-card">
               <div className="soc-mini-head">
                 <strong>Recent Activity</strong>
-                <button type="button" className="soc-link-btn" onClick={() => setShowOcrDetails((s) => !s)}>
-                  View All →
+                <button type="button" className="soc-link-btn" onClick={() => setShowAllActivity((s) => !s)}>
+                  {showAllActivity ? 'Show Less' : 'View All →'}
                 </button>
               </div>
-              <div className="soc-activity-row">
-                <span className="soc-live-dot" />
-                <div className="soc-activity-text">
-                  <div>{recentEvents[0].text}</div>
-                  <small>{recentEvents[0].time}</small>
-                </div>
-                <span className="soc-success-pill">{recentEvents[0].status}</span>
+              <div className="soc-activity-stack">
+                {(showAllActivity ? recentEvents : recentEvents.slice(0, 1)).map((ev, i) => (
+                  <div key={`${ev.text}-${i}`} className="soc-activity-row">
+                    <span className="soc-live-dot" />
+                    <div className="soc-activity-text">
+                      <div>{ev.text}</div>
+                      <small>{ev.time}</small>
+                    </div>
+                    <span className={`soc-success-pill ${ev.status === 'Error' ? 'err' : ''}`}>{ev.status}</span>
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -784,23 +866,27 @@ export default function ScannerConsole({ auth, onLogout }) {
                     cy="32"
                     r="26"
                     fill="none"
-                    stroke="#16a34a"
+                    stroke={postureToneColor}
                     strokeWidth="6"
                     strokeLinecap="round"
                     strokeDasharray="163"
-                    strokeDashoffset="4"
+                    strokeDashoffset={ringDashOffset}
                     transform="rotate(-90 32 32)"
                     className="soc-ring-progress"
                   />
                   <text x="32" y="36" textAnchor="middle" fontSize="12" fontWeight="700" fill="#0f172a">
-                    98.7%
+                    {complianceScore}%
                   </text>
                 </svg>
                 <div>
-                  <div className="soc-grade-title">Grade: A</div>
-                  <div className="soc-muted-sm">All controls healthy</div>
+                  <div className="soc-grade-title" style={{ color: postureToneColor }}>
+                    Grade: {complianceGrade}
+                  </div>
+                  <div className="soc-muted-sm">
+                    {complianceGrade === 'A' ? 'All controls healthy' : `Active exposure risk ${activeRisk}`}
+                  </div>
                 </div>
-                <InteractiveSparkline tone="green" stroke="#16a34a" fill="#bbf7d0" className="spark-svg-sm" unitLabel="ok" />
+                <InteractiveSparkline tone="green" stroke={postureToneColor} fill="#bbf7d0" className="spark-svg-sm" unitLabel="ok" />
               </div>
             </section>
 
@@ -815,11 +901,23 @@ export default function ScannerConsole({ auth, onLogout }) {
               </div>
               <div className="soc-blast-mini">
                 <div>
-                  <div className="soc-risk-low">{activeRisk >= 15 ? 'High' : 'Low'}</div>
-                  <div className="soc-muted-sm">Current exposure: 1.2K records</div>
+                  <div
+                    className="soc-risk-low"
+                    style={{
+                      color:
+                        blastStatusLabel === 'High'
+                          ? '#dc2626'
+                          : blastStatusLabel === 'Moderate'
+                            ? '#d97706'
+                            : '#16a34a',
+                    }}
+                  >
+                    {blastStatusLabel}
+                  </div>
+                  <div className="soc-muted-sm">Current exposure: {exposedRecordsK}K records</div>
                 </div>
                 <svg viewBox="0 0 74 44" width="84" height="48" className="soc-bars-svg" aria-label="Exposure bar chart">
-                  {BLAST_BARS.map((bar, i) => {
+                  {blastBars.map((bar, i) => {
                     const isActive = hoveredBar?.label === bar.label || (bar.accent && !hoveredBar);
                     return (
                       <rect

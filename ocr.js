@@ -1,4 +1,5 @@
 // Use: node ocr.js <image>  OR  require('./ocr').scanImageBuffer(buffer)
+const path = require('path');
 const { createWorker } = require('tesseract.js');
 const sharp = require('sharp');
 const { scan } = require('./scanner');
@@ -8,7 +9,7 @@ let ocrQueue = Promise.resolve();
 
 async function getWorker() {
   if (!workerPromise) {
-    workerPromise = createWorker('eng').catch((err) => {
+    workerPromise = createWorker('eng', 1, { cachePath: path.join(__dirname) }).catch((err) => {
       workerPromise = null;
       throw err;
     });
@@ -69,8 +70,18 @@ function extractOcrFindings(rawText) {
     });
   }
 
-  // DOB / Year of Birth exposed on scanned KYC document
-  if (/\b(?:dob|d\.o\.b|date\s*of\s*birth|year\s*of\s*birth|yob)\s*[:=-]?\s*(?:\d{2}[\/\-.]\d{2}[\/\-.]\d{4}|\d{4})\b/i.test(text)) {
+  // Aadhaar Virtual ID (16-digit VID on KYC card)
+  if (/\b(?:vid|virtual\s*id)\b[^\n\d]{0,10}\d{4}[\s.-]?\d{4}[\s.-]?\d{4}[\s.-]?\d{4}\b/i.test(text)) {
+    byType.set('AADHAAR_VID', {
+      type: 'AADHAAR_VID',
+      weight: 5,
+      severity: 'medium',
+      category: 'kyc_vid',
+    });
+  }
+
+  // DOB / Year of Birth exposed on scanned KYC document (handles Hindi/English prefixes like जन्म तिथि/DOB)
+  if (/\b(?:dob|d\.o\.b|date\s*of\s*birth|birth|yob)\b[^\n\d]{0,14}(?:\d{2}[\/\-.]\d{2}[\/\-.]\d{4}|\d{4})\b/i.test(text)) {
     byType.set('DOB', {
       type: 'DOB',
       weight: 2,
@@ -149,4 +160,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { scanImageBuffer, extractOcrFindings, closeWorker };
+module.exports = { scanImageBuffer, extractOcrFindings, getWorker, closeWorker };

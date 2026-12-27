@@ -1566,6 +1566,25 @@ textarea:focus-visible {
 .soc-ocr-banner.warn .soc-banner-title { color: #78350f; }
 .soc-ocr-banner.warn .soc-banner-sub { color: #92400e; }
 
+.soc-ocr-banner.err {
+  background: linear-gradient(90deg, #fee2e2, #fef2f2 65%, #ffe4e6);
+  border-color: #fecaca;
+}
+
+.soc-ocr-banner.err .soc-check-circle { background: #dc2626; }
+.soc-ocr-banner.err .soc-banner-title { color: #7f1d1d; }
+.soc-ocr-banner.err .soc-banner-sub { color: #991b1b; }
+
+.soc-activity-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.soc-success-pill.err {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .soc-posture-ring {
   transition: transform 0.24s ease;
   cursor: pointer;

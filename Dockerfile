@@ -13,4 +13,5 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY . .
 COPY --from=ui-build /ui/dist ./client/dist
+RUN node -e "const { getWorker, closeWorker } = require('./ocr'); getWorker().then(() => closeWorker())"
 CMD ["node", "server.js"]
