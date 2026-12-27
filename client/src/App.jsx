@@ -14,6 +14,7 @@ export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [loginOtp, setLoginOtp] = useState('');
   const [mfaChallenge, setMfaChallenge] = useState(false);
   const [tab, setTab] = useState('exposure');
@@ -288,92 +289,266 @@ export default function App() {
 
   if (!auth) {
     return (
-      <main className="auth-shell">
-        <form className="card login-card" onSubmit={handleLogin}>
-          <div className="brand-row">
-            <div className="soc-brand-inline">
-              <img src="/assets/logo-b.png" alt="BlastRadius logo" className="soc-logo-sm" />
-              <span className="brand-badge">DSPM • Zero-PII Banking</span>
-            </div>
-            <span className="live-dot-wrap"><i className="live-dot" /> Live</span>
-          </div>
-          <h1>
-            BlastRadius <span className="text-orange">KYC</span>
-          </h1>
-          <p className="subtitle">Pre-breach exposure, blast graph &amp; policy compliance console</p>
+      <div className="login-page">
+        <img
+          src="/assets/login-hero-bg.jpg"
+          alt=""
+          aria-hidden="true"
+          className="login-hero-bg"
+        />
 
-          <label>
-            Username
-            <input
-              name="username"
-              value={loginUser}
-              onChange={(e) => setLoginUser(e.target.value)}
-              placeholder="admin1 or scanner1"
-              autoComplete="username"
-              required
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              value={loginPass}
-              onChange={(e) => setLoginPass(e.target.value)}
-              placeholder="Enter password"
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          {mfaChallenge && (
-            <label>
-              6-digit MFA OTP
-              <input
-                name="otp"
-                value={loginOtp}
-                onChange={(e) => setLoginOtp(e.target.value)}
-                placeholder="Enter 6-digit OTP"
-                inputMode="numeric"
-                maxLength={6}
-                required
-              />
-            </label>
-          )}
-          <button type="submit" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in to Console'}
-          </button>
-
-          <div className="demo-fill">
-            <span className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>Quick Demo Fill:</span>
-            <div className="actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setLoginUser('admin1');
-                  setLoginPass('MyLongPass456');
-                  setMfaChallenge(false);
-                }}
-              >
-                Admin (admin1)
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setLoginUser('scanner1');
-                  setLoginPass('MyLongPass123');
-                  setMfaChallenge(false);
-                }}
-              >
-                Scanner (scanner1)
-              </button>
+        <header className="login-topbar">
+          <div className="login-brand-lockup">
+            <img src="/assets/logo-b.png" alt="BlastRadius logo" className="login-top-logo" />
+            <span className="login-brand-sep" aria-hidden="true" />
+            <div>
+              <div className="login-top-title">
+                BlastRadius <span className="text-orange">KYC</span>
+              </div>
+              <div className="login-top-sub">Pre-Breach DSPM for Indian Banking</div>
             </div>
           </div>
+          <span className="login-live-pill">
+            <i className="live-dot" /> Live
+          </span>
+        </header>
 
-          {error && <p className="error" role="alert">{error}</p>}
-        </form>
-      </main>
+        <main className="login-stage">
+          <section className="login-hero-copy" aria-label="Platform highlights">
+            <h1 className="login-hero-title">
+              Secure Today.
+              <br />
+              Stay <span className="text-orange">Compliant</span> Tomorrow.
+            </h1>
+            <p className="login-hero-sub">
+              Detect KYC data exposure, map blast radius,
+              <br />
+              and stay ahead of cyber threats — before they happen.
+            </p>
+
+            <div className="login-feature-grid">
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                    <path d="M12 2.5 4.5 5.6v5.7c0 4.9 3.2 9.4 7.5 10.7 4.3-1.3 7.5-5.8 7.5-10.7V5.6L12 2.5Z" fill="#f97316" />
+                    <path d="m9.1 12.1 2 2 3.9-4.1" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <span>Zero-PII<br />Scanning</span>
+              </div>
+
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1e293b" strokeWidth="1.7">
+                    <path d="M6 6l6 6m6-6l-6 6m0 0l-6 6m6-6l6 6" />
+                    <circle cx="6" cy="6" r="2.6" fill="#f97316" stroke="#ea580c" />
+                    <circle cx="18" cy="6" r="2.6" fill="#f97316" stroke="#ea580c" />
+                    <circle cx="12" cy="12" r="2.4" fill="#fff" stroke="#f97316" strokeWidth="2" />
+                    <circle cx="6" cy="18" r="2.6" fill="#f97316" stroke="#ea580c" />
+                    <circle cx="18" cy="18" r="2.6" fill="#f97316" stroke="#ea580c" />
+                  </svg>
+                </div>
+                <span>Blast Radius<br />Graph</span>
+              </div>
+
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                    <rect x="6" y="6" width="12" height="12" rx="2.5" fill="#f97316" />
+                    <path d="M9 3v3m3-3v3m3-3v3M9 18v3m3-3v3m3-3v3M3 9h3m-3 3h3m-3 3h3M18 9h3m-3 3h3m-3 3h3" stroke="#ea580c" strokeWidth="1.8" strokeLinecap="round" />
+                    <text x="12" y="14.6" textAnchor="middle" fill="#fff" fontSize="7.4" fontWeight="800" fontFamily="system-ui, sans-serif">AI</text>
+                  </svg>
+                </div>
+                <span>AI Triage<br />Agent</span>
+              </div>
+
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                    <path d="M6.5 3.5h8.2l3.8 3.8V19a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z" fill="#1e293b" />
+                    <path d="M9 9.5h6M9 12.5h4" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+                    <circle cx="16.8" cy="16.8" r="4.2" fill="#f97316" stroke="#fff" strokeWidth="1.2" />
+                    <path d="m15 16.8 1.2 1.2 2.4-2.4" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <span>Compliance<br />Ready</span>
+              </div>
+            </div>
+          </section>
+
+          <form className="login-card-panel" onSubmit={handleLogin}>
+            <div className="login-card-head">
+              <img src="/assets/logo-b.png" alt="BlastRadius logo" className="login-card-logo" />
+              <h1 className="login-card-title">
+                BlastRadius <span className="text-orange">KYC</span>
+              </h1>
+              <p className="login-card-sub">
+                Pre-breach exposure, blast graph &amp; policy compliance console
+              </p>
+              <div className="login-shield-divider" aria-hidden="true">
+                <span className="login-divider-line" />
+                <span className="login-shield-chip">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
+                    <path d="M10 1.8 3.5 4.4v4.7c0 4 2.7 7.7 6.5 8.9 3.8-1.2 6.5-4.9 6.5-8.9V4.4L10 1.8Z" fill="#f97316" />
+                    <path d="m7.6 10 1.6 1.6 3.3-3.4" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+                <span className="login-divider-line" />
+              </div>
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="login-username" className="login-field-label">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
+                  <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
+                </svg>
+                Username
+              </label>
+              <div className="login-input-wrap">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
+                  <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
+                </svg>
+                <input
+                  id="login-username"
+                  name="username"
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                  placeholder="Enter username"
+                  autoComplete="username"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="login-password" className="login-field-label">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
+                  <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
+                </svg>
+                Password
+              </label>
+              <div className="login-input-wrap">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
+                  <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
+                </svg>
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPass ? 'text' : 'password'}
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  placeholder="Enter password"
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowPass((v) => !v)}
+                  aria-label={showPass ? 'Hide password' : 'Show password'}
+                  title={showPass ? 'Hide password' : 'Show password'}
+                >
+                  {showPass ? (
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="2.8" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 3l18 18" />
+                      <path d="M10.6 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.3M6.7 6.7C4.1 8.5 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.4 4.8-1.1" />
+                      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {mfaChallenge && (
+              <div className="login-field">
+                <label htmlFor="login-otp" className="login-field-label">
+                  6-digit MFA OTP
+                </label>
+                <div className="login-input-wrap">
+                  <input
+                    id="login-otp"
+                    name="otp"
+                    value={loginOtp}
+                    onChange={(e) => setLoginOtp(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    inputMode="numeric"
+                    maxLength={6}
+                    style={{ paddingLeft: 14 }}
+                    required
+                  />
+                </div>
+              </div>
+            )}
+
+            <button type="submit" className="login-submit-btn" disabled={loading}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                <polyline points="10 17 15 12 10 7" />
+                <line x1="15" y1="12" x2="3" y2="12" />
+              </svg>
+              {loading ? 'Signing in...' : 'Sign in to Console'}
+            </button>
+
+            <div className="login-demo-section">
+              <span className="login-demo-label">Quick Demo Fill:</span>
+              <div className="login-demo-row">
+                <button
+                  type="button"
+                  className="login-demo-btn"
+                  onClick={() => {
+                    setLoginUser('admin1');
+                    setLoginPass('MyLongPass456');
+                    setMfaChallenge(false);
+                  }}
+                >
+                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
+                    <path d="M10 2 4 4.5v4.6c0 3.9 2.5 7.4 6 8.5 3.5-1.1 6-4.6 6-8.5V4.5L10 2Z" fill="#0f172a" />
+                    <path d="m7.7 9.8 1.6 1.6 3.1-3.2" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Admin (admin1)
+                </button>
+                <button
+                  type="button"
+                  className="login-demo-btn"
+                  onClick={() => {
+                    setLoginUser('scanner1');
+                    setLoginPass('MyLongPass123');
+                    setMfaChallenge(false);
+                  }}
+                >
+                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3.5 7V4.5A1 1 0 0 1 4.5 3.5H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13M6.5 10h7" />
+                  </svg>
+                  Scanner (scanner1)
+                </button>
+              </div>
+            </div>
+
+            {error && <p className="error" role="alert">{error}</p>}
+
+            <div className="login-card-footer">
+              <span className="login-divider-line" />
+              <span>DETECT &bull; ANALYZE &bull; MITIGATE</span>
+              <span className="login-divider-line" />
+            </div>
+          </form>
+        </main>
+
+        <footer className="login-bottom-badge">
+          <svg viewBox="0 0 22 22" width="19" height="19" fill="none" aria-hidden="true">
+            <path d="M11 2 4 4.8v5.1c0 4.3 2.9 8.2 7 9.5 4.1-1.3 7-5.2 7-9.5V4.8L11 2Z" fill="#fff" />
+            <path d="m8.2 10.9 2 2 3.8-4" stroke="#f97316" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>
+            Banking-Grade Security <span className="login-footer-sep">|</span> Powered by Advanced DSPM &amp; RAG
+          </span>
+        </footer>
+      </div>
     );
   }
 
