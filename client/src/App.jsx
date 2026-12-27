@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiRequest } from './api';
 import BlastGraph from './BlastGraph';
 import ScannerConsole from './components/ScannerConsole';
+import SocShell from './components/SocShell';
 import TasksPanel from './components/TasksPanel';
 import PolicyRagPanel from './components/PolicyRagPanel';
 import AuditPanel from './components/AuditPanel';
@@ -570,69 +571,184 @@ export default function App() {
   const cleanCount = rows.filter((r) => r.risk === 0).length;
   const totalScanned = rows.length || 1;
 
-  return (
-    <main className="dashboard">
-      <header className="dash-header">
-        <div>
-          <div className="brand-row" style={{ marginBottom: 6 }}>
-            <span className="brand-badge">BlastRadius SOC</span>
-            <span className="live-dot-wrap">
-              <i className="live-dot" /> {health?.database || 'neon-postgres'}
-            </span>
-          </div>
-          <h1>BlastRadius KYC Console</h1>
-          <p className="subtitle">
-            Admin: <code>{auth.username}</code>
-            {cacheStatus && <> • Risk Cache: <code>{cacheStatus}</code></>}
-            {health && <> • Policy Chunks: <code>{health.policyChunks}</code></>}
-            {metrics && <> • p95: <code>{metrics.latencyMs?.p95 ?? 0}ms</code></>}
-          </p>
-        </div>
-        <div className="actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={loading}
-            onClick={() => runAction(() => loadAdminData(auth.token))}
-          >
-            Refresh
-          </button>
-          <button type="button" className="secondary" onClick={handleLogout}>
-            Logout
-          </button>
-        </div>
-      </header>
+  const adminNavItems = [
+    {
+      id: 'exposure',
+      label: 'Exposure & Blast',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="10" cy="10" r="3" />
+          <path d="M10 2.5v3m0 9v3M2.5 10h3m9 0h3" strokeLinecap="round" />
+        </svg>
+      ),
+      onClick: () => setTab('exposure'),
+    },
+    {
+      id: 'tasks',
+      label: `Approvals (${tasks.length})`,
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M10 2 4 5v5c0 4 2.5 6.8 6 8 3.5-1.2 6-4 6-8V5l-6-3Z" />
+          <path d="m7.5 10 1.8 1.8 3.4-3.6" />
+        </svg>
+      ),
+      onClick: () => setTab('tasks'),
+    },
+    {
+      id: 'rag',
+      label: 'Policy RAG',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M4 4.5h9l3 3V16H4V4.5Z" />
+          <path d="M7 9h6M7 12h4" />
+        </svg>
+      ),
+      onClick: () => setTab('rag'),
+    },
+    {
+      id: 'compliance',
+      label: 'Compliance',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m7.5 10 2 2 3.5-3.8" />
+        </svg>
+      ),
+      onClick: () => setTab('compliance'),
+    },
+    {
+      id: 'audit',
+      label: 'Audit Log',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="4" y="3.5" width="12" height="13" rx="1.5" />
+          <path d="M7 7.5h6M7 10.5h6M7 13.5h4" />
+        </svg>
+      ),
+      onClick: () => setTab('audit'),
+    },
+    {
+      id: 'telemetry',
+      label: 'SRE Telemetry',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M2.5 11h3l2-5 3 8 2.5-5 1.5 2h3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ),
+      onClick: () => setTab('telemetry'),
+    },
+    {
+      id: 'agent',
+      label: 'AI Triage Agent',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="5" y="5" width="10" height="10" rx="2" />
+          <path d="M8 2.5v2.5M12 2.5v2.5M8 15v2.5M12 15v2.5" />
+        </svg>
+      ),
+      onClick: () => setTab('agent'),
+    },
+    {
+      id: 'refresh',
+      label: loading ? 'Syncing...' : 'Sync Snapshot',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ),
+      onClick: () => runAction(() => loadAdminData(auth.token)),
+    },
+  ];
 
-      <section className="kpi-grid">
-        <div className="kpi kpi-info">
-          <span className="kpi-label">Scanned Employees</span>
-          <strong className="kpi-value">{rows.length}</strong>
+  return (
+    <SocShell
+      auth={auth}
+      navItems={adminNavItems}
+      activeNav={tab}
+      onLogout={handleLogout}
+      liveLabel={health?.database ? 'Live' : 'Live'}
+    >
+      <div className="soc-title-kpi-row">
+        <div className="soc-page-title">
+          <div className="soc-title-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#f97316" strokeWidth="2">
+              <path d="M12 3 4.5 6v5.5c0 4.8 3.2 9.1 7.5 10.5 4.3-1.4 7.5-5.7 7.5-10.5V6L12 3Z" />
+              <path d="m9 12 2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <div>
+            <h1>BlastRadius SOC Console</h1>
+            <p>
+              Cache: <b>{cacheStatus || 'MISS'}</b> • Policy Chunks: <b>{health?.policyChunks ?? 0}</b> • p95:{' '}
+              <b>{metrics?.latencyMs?.p95 ?? 0}ms</b>
+            </p>
+          </div>
         </div>
-        <div className="kpi kpi-danger">
-          <span className="kpi-label">High Risk (≥15)</span>
-          <strong className="kpi-value danger">{highRiskCount}</strong>
+
+        <div className="soc-top-kpis">
+          <div className="soc-spark-card">
+            <div className="spark-head">
+              <span className="spark-ico spark-ico-orange">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M4 6V4h2M14 4h2v2M16 14v2h-2M6 16H4v-2M6 10h8" />
+                </svg>
+              </span>
+            </div>
+            <div className="spark-body">
+              <div>
+                <div className="spark-val">{rows.length}</div>
+                <div className="spark-lbl">Scanned Profiles</div>
+                <div className="spark-delta ok">
+                  {auditVerify?.firstBadIndex === -1 ? `Audit Intact (${auditVerify.entries})` : 'Check Chain'}
+                </div>
+              </div>
+              <svg viewBox="0 0 80 34" className="spark-svg">
+                <path d="M2 30 Q18 28 28 22 T52 16 T78 6 L78 34 L2 34 Z" fill="#fed7aa66" />
+                <path d="M2 30 Q18 28 28 22 T52 16 T78 6" fill="none" stroke="#f97316" strokeWidth="2" />
+              </svg>
+            </div>
+          </div>
+
+          <div className="soc-spark-card">
+            <div className="spark-head">
+              <span className="spark-ico spark-ico-red">▲</span>
+            </div>
+            <div className="spark-body">
+              <div>
+                <div className="spark-val">{highRiskCount}</div>
+                <div className="spark-lbl">High Risk (≥15)</div>
+                <div className="spark-delta danger">Pending: {tasks.length}</div>
+              </div>
+              <svg viewBox="0 0 80 34" className="spark-svg">
+                <path d="M2 30 Q22 28 35 20 T58 24 T78 8 L78 34 L2 34 Z" fill="#fecaca77" />
+                <path d="M2 30 Q22 28 35 20 T58 24 T78 8" fill="none" stroke="#ef4444" strokeWidth="2" />
+              </svg>
+            </div>
+          </div>
+
+          <div className="soc-spark-card">
+            <div className="spark-head">
+              <span className="spark-ico spark-ico-blue">
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor">
+                  <path d="M10 2 4 4.5v5c0 4 2.5 6.8 6 8.5 3.5-1.7 6-4.5 6-8.5v-5L10 2Z" />
+                </svg>
+              </span>
+            </div>
+            <div className="spark-body">
+              <div>
+                <div className="spark-val">{compliance ? `${compliance.score}%` : '—'}</div>
+                <div className="spark-lbl">
+                  Compliance {compliance ? `(${compliance.grade})` : 'Score'}
+                </div>
+              </div>
+              <svg viewBox="0 0 80 34" className="spark-svg">
+                <path d="M2 30 Q20 28 36 24 T60 18 T78 6 L78 34 L2 34 Z" fill="#bfdbfe77" />
+                <path d="M2 30 Q20 28 36 24 T60 18 T78 6" fill="none" stroke="#2563eb" strokeWidth="2" />
+              </svg>
+            </div>
+          </div>
         </div>
-        <div className="kpi kpi-warn">
-          <span className="kpi-label">Pending Approvals</span>
-          <strong className="kpi-value warn">{tasks.length}</strong>
-        </div>
-        <div className="kpi kpi-ok">
-          <span className="kpi-label">Compliance Posture</span>
-          <strong className={`kpi-value ${compliance?.grade === 'A' ? 'ok' : compliance?.grade === 'B' ? 'warn' : 'danger'}`}>
-            {compliance ? `${compliance.score}% (${compliance.grade})` : '—'}
-          </strong>
-        </div>
-        <div className="kpi kpi-info">
-          <span className="kpi-label">HMAC Audit Chain</span>
-          <strong className={`kpi-value ${auditVerify?.firstBadIndex === -1 ? 'ok' : 'danger'}`}>
-            {auditVerify
-              ? auditVerify.firstBadIndex === -1
-                ? `INTACT (${auditVerify.entries})`
-                : `TAMPERED #${auditVerify.firstBadIndex}`
-              : '—'}
-          </strong>
-        </div>
-      </section>
+      </div>
 
       {rows.length > 0 && (
         <section className="posture-bar-wrap" aria-label="Risk distribution">
@@ -656,59 +772,9 @@ export default function App() {
         </section>
       )}
 
-      <nav className="tabs" aria-label="Console sections">
-        <button
-          type="button"
-          className={tab === 'exposure' ? 'tab active' : 'tab'}
-          onClick={() => setTab('exposure')}
-        >
-          Exposure & Blast Graph
-        </button>
-        <button
-          type="button"
-          className={tab === 'tasks' ? 'tab active' : 'tab'}
-          onClick={() => setTab('tasks')}
-        >
-          Approvals ({tasks.length})
-        </button>
-        <button
-          type="button"
-          className={tab === 'rag' ? 'tab active' : 'tab'}
-          onClick={() => setTab('rag')}
-        >
-          Policy RAG
-        </button>
-        <button
-          type="button"
-          className={tab === 'compliance' ? 'tab active' : 'tab'}
-          onClick={() => setTab('compliance')}
-        >
-          Compliance Posture
-        </button>
-        <button
-          type="button"
-          className={tab === 'audit' ? 'tab active' : 'tab'}
-          onClick={() => setTab('audit')}
-        >
-          Audit Log
-        </button>
-        <button
-          type="button"
-          className={tab === 'telemetry' ? 'tab active' : 'tab'}
-          onClick={() => setTab('telemetry')}
-        >
-          SRE Telemetry
-        </button>
-        <button
-          type="button"
-          className={tab === 'agent' ? 'tab active' : 'tab'}
-          onClick={() => setTab('agent')}
-        >
-          AI Triage Agent
-        </button>
-      </nav>
+      {error && <p className="soc-alert-err" role="alert">{error}</p>}
 
-      {error && <p className="error" role="alert">{error}</p>}
+      <div className="soc-card soc-admin-panel">
 
       {tab === 'exposure' && (
         <section>
@@ -890,6 +956,7 @@ export default function App() {
       )}
 
       {tab === 'agent' && <AgentPanel token={auth.token} employees={rows} />}
-    </main>
+      </div>
+    </SocShell>
   );
 }
