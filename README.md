@@ -4,7 +4,13 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Status:** microservices & banking-grade prototype verified locally (`53` backend tests across `20` suites, `oxlint` `0` errors, Vite build, live **Neon Lakebase Postgres** & **Gemini `gemini-3.5-flash-lite`** E2E across monolith + 4-microservice stack, and live MCP stdio handshake).
+**Live Demo:** https://blastradius-kyc.onrender.com *(deployed via Docker on Render + Neon Lakebase Postgres + Google Gemini `gemini-3.5-flash-lite`)*
+
+**Demo Login Credentials** *(synthetic prototype accounts — use synthetic data only)*:
+- **Security Admin:** `admin1` / `MyLongPass456` *(Risk table, What-If Blast Graph, Approvals + Gemini Draft, Compliance Posture, Audit Merkle Anchor, AI Triage Agent)*
+- **Scanner Console:** `scanner1` / `MyLongPass123` *(Mailbox PII scan, Safe Redactor, Async Queue, OCR Image upload)*
+
+**Status:** live deployment & banking-grade prototype verified (`53` backend tests across `20` suites, `oxlint` `0` errors, Vite build, live **Neon Lakebase Postgres** & **Gemini `gemini-3.5-flash-lite`** E2E across monolith + 4-microservice stack, and live MCP stdio handshake).
 
 ---
 
@@ -138,7 +144,8 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`53` tests across `20` suites).
 - [x] **Zero-Trust Microservices & Neon Lakebase Postgres (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end against live Neon Postgres (`DATABASE_URL` + `DATABASE_URL_UNPOOLED` migrations) with HMAC service auth, HKDF AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
 - [x] **Live LLM Verification (Google Gemini):** `assist.js` (`POST /tasks/:id/draft`) and `agent.js` (`POST /agent/triage` `gemini-tool-loop`) verified live against `gemini-3.5-flash-lite` via [llmClient.js](llmClient.js) (`x-goog-api-key` header, zero raw PII).
-- [ ] **Docker Compose runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; live container run pending local Docker daemon.
+- [x] **Live Cloud Deployment:** Deployed on Render (`https://blastradius-kyc.onrender.com`) with multi-stage Docker build serving React Console + Express API over **Neon Lakebase Postgres**.
+- [ ] **Docker Compose local runtime verification:** `Dockerfile` and `docker-compose.yml` validated via `docker compose config`; Render live Docker deployment verified.
 
 ---
 

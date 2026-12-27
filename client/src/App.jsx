@@ -12,6 +12,10 @@ import CompliancePanel from './components/CompliancePanel';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username }
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginOtp, setLoginOtp] = useState('');
+  const [mfaChallenge, setMfaChallenge] = useState(false);
   const [tab, setTab] = useState('exposure');
   const [rows, setRows] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -79,16 +83,25 @@ export default function App() {
 
   function handleLogin(e) {
     e.preventDefault();
-    const raw = Object.fromEntries(new FormData(e.target));
-    if (!raw.otp) delete raw.otp;
-    const body = JSON.stringify(raw);
+    const payload = { username: loginUser.trim(), password: loginPass };
+    if (mfaChallenge && loginOtp.trim()) payload.otp = loginOtp.trim();
     runAction(async () => {
-      const { data } = await apiRequest('/login', '', { method: 'POST', body });
-      if (data.role === 'admin') {
-        await loadAdminData(data.token);
-        setTab('exposure');
+      try {
+        const { data } = await apiRequest('/login', '', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (data.role === 'admin') {
+          await loadAdminData(data.token);
+          setTab('exposure');
+        }
+        setMfaChallenge(false);
+        setLoginOtp('');
+        setAuth(data);
+      } catch (err) {
+        if (err.data?.mfaRequired) setMfaChallenge(true);
+        throw err;
       }
-      setAuth(data);
     });
   }
 
@@ -276,27 +289,83 @@ export default function App() {
   if (!auth) {
     return (
       <main className="auth-shell">
-        <form className="card" onSubmit={handleLogin}>
-          <div className="brand-badge">DSPM • Zero-PII Architecture</div>
+        <form className="card login-card" onSubmit={handleLogin}>
+          <div className="brand-row">
+            <span className="brand-badge">DSPM • Zero-PII Banking Security</span>
+            <span className="live-dot-wrap"><i className="live-dot" /> Live</span>
+          </div>
           <h1>BlastRadius KYC</h1>
-          <p className="subtitle">Pre-breach exposure, blast graph & policy compliance console</p>
-          <input name="username" placeholder="Username (admin1 / scanner1)" autoComplete="username" required />
-          <input
-            name="password"
-            type="password"
-            placeholder="Password"
-            autoComplete="current-password"
-            required
-          />
-          <input
-            name="otp"
-            placeholder="6-digit MFA OTP (if enabled)"
-            inputMode="numeric"
-            maxLength={6}
-          />
+          <p className="subtitle">Pre-breach exposure, blast graph &amp; policy compliance console</p>
+
+          <label>
+            Username
+            <input
+              name="username"
+              value={loginUser}
+              onChange={(e) => setLoginUser(e.target.value)}
+              placeholder="admin1 or scanner1"
+              autoComplete="username"
+              required
+            />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              value={loginPass}
+              onChange={(e) => setLoginPass(e.target.value)}
+              placeholder="Enter password"
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          {mfaChallenge && (
+            <label>
+              6-digit MFA OTP
+              <input
+                name="otp"
+                value={loginOtp}
+                onChange={(e) => setLoginOtp(e.target.value)}
+                placeholder="Enter 6-digit OTP"
+                inputMode="numeric"
+                maxLength={6}
+                required
+              />
+            </label>
+          )}
           <button type="submit" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in'}
+            {loading ? 'Signing in...' : 'Sign in to Console'}
           </button>
+
+          <div className="demo-fill">
+            <span className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>Quick Demo Fill:</span>
+            <div className="actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setLoginUser('admin1');
+                  setLoginPass('MyLongPass456');
+                  setMfaChallenge(false);
+                }}
+              >
+                Admin (admin1)
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setLoginUser('scanner1');
+                  setLoginPass('MyLongPass123');
+                  setMfaChallenge(false);
+                }}
+              >
+                Scanner (scanner1)
+              </button>
+            </div>
+          </div>
+
           {error && <p className="error" role="alert">{error}</p>}
         </form>
       </main>
@@ -317,11 +386,20 @@ export default function App() {
   });
 
   const highRiskCount = rows.filter((r) => r.risk >= 15).length;
+  const medRiskCount = rows.filter((r) => r.risk > 0 && r.risk < 15).length;
+  const cleanCount = rows.filter((r) => r.risk === 0).length;
+  const totalScanned = rows.length || 1;
 
   return (
     <main className="dashboard">
       <header className="dash-header">
         <div>
+          <div className="brand-row" style={{ marginBottom: 6 }}>
+            <span className="brand-badge">BlastRadius SOC</span>
+            <span className="live-dot-wrap">
+              <i className="live-dot" /> {health?.database || 'neon-postgres'}
+            </span>
+          </div>
           <h1>BlastRadius KYC Console</h1>
           <p className="subtitle">
             Admin: <code>{auth.username}</code>
@@ -346,25 +424,25 @@ export default function App() {
       </header>
 
       <section className="kpi-grid">
-        <div className="kpi">
+        <div className="kpi kpi-info">
           <span className="kpi-label">Scanned Employees</span>
           <strong className="kpi-value">{rows.length}</strong>
         </div>
-        <div className="kpi">
+        <div className="kpi kpi-danger">
           <span className="kpi-label">High Risk (≥15)</span>
           <strong className="kpi-value danger">{highRiskCount}</strong>
         </div>
-        <div className="kpi">
+        <div className="kpi kpi-warn">
           <span className="kpi-label">Pending Approvals</span>
           <strong className="kpi-value warn">{tasks.length}</strong>
         </div>
-        <div className="kpi">
+        <div className="kpi kpi-ok">
           <span className="kpi-label">Compliance Posture</span>
           <strong className={`kpi-value ${compliance?.grade === 'A' ? 'ok' : compliance?.grade === 'B' ? 'warn' : 'danger'}`}>
             {compliance ? `${compliance.score}% (${compliance.grade})` : '—'}
           </strong>
         </div>
-        <div className="kpi">
+        <div className="kpi kpi-info">
           <span className="kpi-label">HMAC Audit Chain</span>
           <strong className={`kpi-value ${auditVerify?.firstBadIndex === -1 ? 'ok' : 'danger'}`}>
             {auditVerify
@@ -375,6 +453,28 @@ export default function App() {
           </strong>
         </div>
       </section>
+
+      {rows.length > 0 && (
+        <section className="posture-bar-wrap" aria-label="Risk distribution">
+          <div className="posture-bar-head">
+            <span>Fleet Exposure Breakdown</span>
+            <span className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+              {highRiskCount} Critical • {medRiskCount} Moderate • {cleanCount} Clean
+            </span>
+          </div>
+          <div className="posture-bar">
+            {highRiskCount > 0 && (
+              <div className="seg seg-high" style={{ width: `${(highRiskCount / totalScanned) * 100}%` }} />
+            )}
+            {medRiskCount > 0 && (
+              <div className="seg seg-med" style={{ width: `${(medRiskCount / totalScanned) * 100}%` }} />
+            )}
+            {cleanCount > 0 && (
+              <div className="seg seg-clean" style={{ width: `${(cleanCount / totalScanned) * 100}%` }} />
+            )}
+          </div>
+        </section>
+      )}
 
       <nav className="tabs" aria-label="Console sections">
         <button

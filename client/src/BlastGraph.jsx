@@ -100,6 +100,14 @@ export default function BlastGraph({
 
       <div className="svg-wrap">
         <svg viewBox={`0 0 ${width} ${height}`} className="graph-svg" role="img" aria-label="Blast radius graph">
+          <defs>
+            <marker id="edge-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+            </marker>
+            <marker id="edge-arrow-cut" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+            </marker>
+          </defs>
           {(graph.edges || []).map((edge, idx) => {
             const fromPos = positions.get(edge.from);
             const toPos = positions.get(edge.to);
@@ -113,11 +121,12 @@ export default function BlastGraph({
                 style={{ cursor: onToggleEdgeCut ? 'pointer' : 'default' }}
               >
                 <line
-                  x1={fromPos.x}
+                  x1={fromPos.x + 76}
                   y1={fromPos.y}
-                  x2={toPos.x}
+                  x2={toPos.x - 80}
                   y2={toPos.y}
                   className={`graph-edge ${isCut ? 'cut' : ''}`}
+                  markerEnd={isCut ? 'url(#edge-arrow-cut)' : 'url(#edge-arrow)'}
                 />
                 <text
                   x={(fromPos.x + toPos.x) / 2}

@@ -17,7 +17,10 @@ export async function apiRequest(path, token, options = {}) {
   }
 
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   return { data, cacheHeader: res.headers.get('x-cache') };
 }
