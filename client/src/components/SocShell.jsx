@@ -1,8 +1,8 @@
 import { useState } from 'react';
 
 /**
- * Shared Bank of Baroda SOC shell (header wave, dark sidebar, building backdrop).
- * Used by both Admin and Scanner consoles so visual parity stays uniform.
+ * Shared SOC shell (header wave, dark sidebar, architectural backdrop).
+ * Used by Scanner console so visual branding stays unified across all screens.
  */
 export default function SocShell({ auth, navItems, activeNav, onLogout, liveLabel = 'Live', children }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -18,7 +18,7 @@ export default function SocShell({ auth, navItems, activeNav, onLogout, liveLabe
 
       <header className="soc-topbar">
         <div className="soc-brand">
-          <img src="/assets/bob-brand.png" alt="Bank of Baroda" className="soc-bob-brand" />
+          <img src="/assets/logo-b.png" alt="BlastRadius logo" className="soc-logo-img" />
           <div className="soc-brand-divider" />
           <div>
             <div className="soc-brand-name">

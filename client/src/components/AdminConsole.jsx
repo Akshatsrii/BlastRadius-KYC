@@ -163,7 +163,8 @@ export default function AdminConsole({
 
       <header className="adm-topbar">
         <div className="adm-brand">
-          <img src="/assets/admin-shield.png" alt="BlastRadius KYC shield" className="adm-shield-img" />
+          <img src="/assets/logo-b.png" alt="BlastRadius logo" className="soc-logo-img" />
+          <div className="soc-brand-divider" />
           <div>
             <div className="adm-brand-title">
               BlastRadius <span className="text-orange">KYC</span>

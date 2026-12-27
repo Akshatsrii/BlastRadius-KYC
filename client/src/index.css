@@ -664,8 +664,8 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-.soc-bob-brand {
-  height: 44px;
+.soc-logo-img {
+  height: 40px;
   width: auto;
   display: block;
   object-fit: contain;
@@ -2203,13 +2203,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-left: 204px;
-}
-
-.adm-shield-img {
-  width: 40px;
-  height: 42px;
-  object-fit: contain;
+  padding-left: 214px;
 }
 
 .adm-brand-title {
