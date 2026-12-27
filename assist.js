@@ -4,7 +4,7 @@ const { resolveLlmClient } = require('./llmClient');
 function getClient() {
   const resolved = resolveLlmClient();
   if (!resolved) {
-    const err = new Error('GEMINI_API_KEY ya ANTHROPIC_API_KEY configured nahi hai');
+    const err = new Error('Neither GEMINI_API_KEY nor ANTHROPIC_API_KEY is configured');
     err.status = 503;
     throw err;
   }
@@ -25,14 +25,14 @@ async function draftReminder(findings, client = getClient(), citations = []) {
           .join(' | ')}`
       : '';
 
-  const userPrompt = `Mailbox scan mein ye mila: ${JSON.stringify(counts)}.${policyContext} Reminder ka draft likho.`;
+  const userPrompt = `Scan summary findings: ${JSON.stringify(counts)}.${policyContext} Draft a concise remediation reminder.`;
   assertNoRawPii(userPrompt, 'LLM reminder prompt');
 
   const msg = await client.messages.create({
     model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
     max_tokens: 400,
     system:
-      'Tum bank ke security team ke liye employee ko bheja jaane wala chhota, vinamra reminder likhte ho. Sirf diye gaye counts aur policy references use karo. Koi number ya detail khud mat banao. Blame mat karo.',
+      'You are an enterprise banking security assistant drafting a concise, polite remediation notice for a verified user or employee. Use only the provided counts and policy citations without fabricating details or attributing blame.',
     messages: [
       {
         role: 'user',

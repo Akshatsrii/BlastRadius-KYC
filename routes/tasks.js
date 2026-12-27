@@ -25,7 +25,7 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   router.post('/tasks/:id/approve', allow('admin'), async (req, res) => {
     try {
       if (!OBJECT_ID_RE.test(req.params.id)) {
-        return res.status(400).json({ error: 'galat id' });
+        return res.status(400).json({ error: 'Invalid task identifier' });
       }
       const task = await Task.findOneAndUpdate(
         { _id: req.params.id, status: 'pending' },
@@ -33,7 +33,7 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
         { returnDocument: 'after' }
       );
       if (!task) {
-        return res.status(404).json({ error: 'pending task nahi mila' });
+        return res.status(404).json({ error: 'Pending task not found' });
       }
       return res.json(task);
     } catch (err) {
@@ -46,11 +46,11 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   router.post('/tasks/:id/co-approve', allow('admin'), async (req, res) => {
     try {
       if (!OBJECT_ID_RE.test(req.params.id)) {
-        return res.status(400).json({ error: 'galat id' });
+        return res.status(400).json({ error: 'Invalid task identifier' });
       }
       const existing = await Task.findById(req.params.id);
       if (!existing || existing.status !== 'approved') {
-        return res.status(404).json({ error: 'approved task nahi mila' });
+        return res.status(404).json({ error: 'Approved task not found' });
       }
       if (existing.approvedBy && existing.approvedBy === req.user.username) {
         return res.status(409).json({ error: '4-eyes policy: second approver must be a different admin' });
@@ -67,7 +67,7 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   router.post('/tasks/:id/reject', allow('admin'), async (req, res) => {
     try {
       if (!OBJECT_ID_RE.test(req.params.id)) {
-        return res.status(400).json({ error: 'galat id' });
+        return res.status(400).json({ error: 'Invalid task identifier' });
       }
       const reason = String(req.body?.reason || 'Marked as false positive / risk accepted').slice(0, 240);
       const task = await Task.findOneAndUpdate(
@@ -76,7 +76,7 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
         { returnDocument: 'after' }
       );
       if (!task) {
-        return res.status(404).json({ error: 'active task nahi mila' });
+        return res.status(404).json({ error: 'Active task not found' });
       }
       return res.json(task);
     } catch (err) {
@@ -88,11 +88,11 @@ function createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }) {
   router.post('/tasks/:id/draft', allow('admin'), ...applyExpensiveLimit, async (req, res) => {
     try {
       if (!OBJECT_ID_RE.test(req.params.id)) {
-        return res.status(400).json({ error: 'galat id' });
+        return res.status(400).json({ error: 'Invalid task identifier' });
       }
       const task = await Task.findById(req.params.id);
       if (!task) {
-        return res.status(404).json({ error: 'task nahi mila' });
+        return res.status(404).json({ error: 'Task not found' });
       }
       const citations = rag.retrieve(`${task.type} ${task.action}`, 2);
       const text = await draft([{ type: task.type }], undefined, citations);

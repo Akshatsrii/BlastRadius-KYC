@@ -50,7 +50,7 @@ function createAiRagServiceApp({
   app.post('/internal/rag/query', guard, (req, res) => {
     const { query, topK } = req.body || {};
     if (typeof query !== 'string' || !query.trim()) {
-      return res.status(400).json({ error: 'query chahiye' });
+      return res.status(400).json({ error: 'query is required' });
     }
     const k = Math.min(Math.max(Number(topK) || 3, 1), 8);
     return res.json({ query: query.trim(), matches: rag.retrieve(query.trim(), k) });
@@ -59,7 +59,7 @@ function createAiRagServiceApp({
   app.get('/internal/blast-radius/:employeeId', guard, async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();
-      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      if (!employeeId) return res.status(400).json({ error: 'employeeId is required' });
       const [edges, latestScan] = await Promise.all([
         AccessEdge.find().lean(),
         Scan.findOne({ employeeId }).sort({ createdAt: -1 }).lean(),
@@ -85,7 +85,7 @@ function createAiRagServiceApp({
         !NODE_ID_RE.test(to.trim()) ||
         from.trim() === to.trim()
       ) {
-        return res.status(400).json({ error: 'Valid non-self-loop from aur to node IDs chahiye' });
+        return res.status(400).json({ error: 'Valid non-self-loop source and target node IDs are required' });
       }
       const edge = await AccessEdge.findOneAndUpdate(
         { from: from.trim(), to: to.trim() },
@@ -106,10 +106,10 @@ function createAiRagServiceApp({
   app.post('/internal/blast-radius/:employeeId/simulate', guard, async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();
-      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      if (!employeeId) return res.status(400).json({ error: 'employeeId is required' });
       const { cutEdges } = req.body || {};
       if (!Array.isArray(cutEdges) || cutEdges.length > 20) {
-        return res.status(400).json({ error: 'cutEdges array (<=20) chahiye' });
+        return res.status(400).json({ error: 'cutEdges array (<=20) is required' });
       }
       const cleanCuts = cutEdges
         .filter((e) => e && typeof e.from === 'string' && typeof e.to === 'string')
@@ -130,10 +130,10 @@ function createAiRagServiceApp({
         !NODE_ID_RE.test(from.trim()) ||
         !NODE_ID_RE.test(to.trim())
       ) {
-        return res.status(400).json({ error: 'Valid from aur to node IDs chahiye' });
+        return res.status(400).json({ error: 'Valid source and target node IDs are required' });
       }
       const deleted = await AccessEdge.findOneAndDelete({ from: from.trim(), to: to.trim() });
-      if (!deleted) return res.status(404).json({ error: 'custom edge nahi mila' });
+      if (!deleted) return res.status(404).json({ error: 'Custom edge not found' });
       return res.json({ deleted: true, from: deleted.from, to: deleted.to });
     } catch (err) {
       return res.status(500).json({ error: err.message });
@@ -142,9 +142,9 @@ function createAiRagServiceApp({
 
   app.post('/internal/tasks/:id/draft', guard, async (req, res) => {
     try {
-      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid task id' });
       const task = await Task.findById(req.params.id);
-      if (!task) return res.status(404).json({ error: 'task nahi mila' });
+      if (!task) return res.status(404).json({ error: 'Task not found' });
       const citations = rag.retrieve(`${task.type} ${task.action}`, 2);
       const text = await draft([{ type: task.type }], undefined, citations);
       return res.json({ draft: text, citations });
@@ -160,7 +160,7 @@ function createAiRagServiceApp({
     try {
       const { employeeId, goal } = req.body || {};
       if (typeof employeeId !== 'string' || !employeeId.trim()) {
-        return res.status(400).json({ error: 'employeeId chahiye' });
+        return res.status(400).json({ error: 'employeeId is required' });
       }
       const report = await agentRunner(
         {

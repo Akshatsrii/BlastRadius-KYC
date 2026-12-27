@@ -53,7 +53,7 @@ export default function TasksPanel({
       )}
 
       {tasks.length === 0 ? (
-        <p className="empty">Is status filter mein koi task nahi mila.</p>
+        <p className="empty">No tasks match the selected status filter.</p>
       ) : (
         <div className="table-wrap">
           <table>

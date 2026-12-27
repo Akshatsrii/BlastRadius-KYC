@@ -9,7 +9,7 @@ function createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner = r
     try {
       const { employeeId, goal } = req.body || {};
       if (typeof employeeId !== 'string' || !employeeId.trim()) {
-        return res.status(400).json({ error: 'employeeId chahiye' });
+        return res.status(400).json({ error: 'Account identifier is required' });
       }
       const report = await agentRunner(
         {

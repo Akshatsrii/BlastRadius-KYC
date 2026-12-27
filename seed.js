@@ -1,4 +1,4 @@
-// Use: node seed.js <username> <password> <admin|scanner>
+// Use: node seed.js <username> <password> <admin|user|scanner>
 require('dotenv').config();
 const mongoose = require('mongoose');
 const argon2 = require('argon2');
@@ -10,10 +10,10 @@ const { runMigrations } = require('./db/migrate');
 (async () => {
   const [username, password, role] = process.argv.slice(2);
   if (!username || !password || password.length < 12) {
-    throw new Error('password kam se kam 12 characters');
+    throw new Error('Password must be at least 12 characters');
   }
-  if (!['admin', 'scanner'].includes(role)) {
-    throw new Error('role admin ya scanner hona chahiye');
+  if (!['admin', 'user', 'scanner'].includes(role)) {
+    throw new Error('Role must be admin, user, or scanner');
   }
 
   const passwordHash = await argon2.hash(password);

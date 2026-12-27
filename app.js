@@ -4,7 +4,7 @@ const express = require('express');
 const { scan } = require('./scanner');
 const draftReminder = require('./assist');
 const { scanImageBuffer } = require('./ocr');
-const { LruCache } = require('./cache');
+const { createRedisBackedStores } = require('./redisStore');
 const { JobQueue } = require('./queue');
 const { PolicyRag } = require('./rag');
 const { MetricsCollector } = require('./metrics');
@@ -16,15 +16,19 @@ const {
 } = require('./middleware/security');
 const { createRoleGuard } = require('./middleware/auth');
 const { createScanService } = require('./services/scanService');
+const { createOtpService } = require('./services/otpService');
 const { createAuthRouter } = require('./routes/auth');
 const { createScanRouter } = require('./routes/scan');
 const { createRiskRouter } = require('./routes/risk');
+const { createProfileRouter } = require('./routes/profile');
 const { createTasksRouter } = require('./routes/tasks');
 const { createRagRouter } = require('./routes/rag');
 const { createAuditRouter } = require('./routes/audit');
 const { createAgentRouter } = require('./routes/agent');
 const DefaultScan = require('./models/Scan');
 const DefaultUser = require('./models/User');
+const DefaultUserProfile = require('./models/UserProfile');
+const DefaultVaultToken = require('./models/VaultToken');
 const DefaultAudit = require('./models/Audit');
 const DefaultTask = require('./models/Task');
 const DefaultAccessEdge = require('./models/AccessEdge');
@@ -39,25 +43,29 @@ module.exports = function createApp(
     rag = new PolicyRag(),
     agentRunner,
     models = {},
+    redisUrl = process.env.REDIS_URL || '',
     databaseMode = process.env.DATABASE_URL ? 'neon-postgres' : 'mongodb',
   } = {}
 ) {
   const Scan = models.Scan || DefaultScan;
   const User = models.User || DefaultUser;
+  const UserProfile = models.UserProfile || DefaultUserProfile;
+  const VaultToken = models.VaultToken || DefaultVaultToken;
   const Audit = models.Audit || DefaultAudit;
   const Task = models.Task || DefaultTask;
   const AccessEdge = models.AccessEdge || DefaultAccessEdge;
   if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET kam se kam 32 characters');
+    throw new Error('JWT_SECRET must be at least 32 characters');
   }
   if (!auditKey || auditKey.length < 32) {
-    throw new Error('AUDIT_KEY kam se kam 32 characters');
+    throw new Error('AUDIT_KEY must be at least 32 characters');
   }
 
   const app = express();
   app.disable('x-powered-by');
-  const riskCache = new LruCache({ maxEntries: 200, ttlMs: 30_000 });
-  const revokedTokens = new LruCache({ maxEntries: 2000, ttlMs: 60 * 60_000 });
+  const { riskCache, revokedTokens, otpStore, presenceStore, close: closeRedis } = createRedisBackedStores({ redisUrl });
+  const vaultKey = process.env.VAULT_KEY || secret;
+  const otpService = createOtpService({ otpStore, secret: vaultKey });
   const scanQueue = new JobQueue({ concurrency: 2, maxQueueSize: 50 });
   const metrics = new MetricsCollector({ windowSize: 1000 });
   const allow = createRoleGuard(secret, revokedTokens);
@@ -110,13 +118,18 @@ module.exports = function createApp(
     );
   });
 
-  app.use(createAuthRouter({ User, secret, allow, revokedTokens, vaultKey: process.env.VAULT_KEY || secret }));
-  app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter }));
-  app.use(createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, verify, riskCache }));
+  app.use(
+    createAuthRouter({ User, UserProfile, secret, allow, revokedTokens, otpService, presenceStore, riskCache, vaultKey })
+  );
+  app.use(createProfileRouter({ allow, User, UserProfile, Scan, VaultToken, riskCache, presenceStore, vaultKey }));
+  app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter, presenceStore }));
+  app.use(createRiskRouter({ allow, User, UserProfile, Scan, AccessEdge, Task, Audit, auditKey, verify, riskCache, presenceStore }));
   app.use(createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }));
   app.use(createRagRouter({ allow, rag }));
   app.use(createAuditRouter({ allow, Audit, auditKey, verify }));
   app.use(createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner, expensiveLimiter }));
+
+  app.locals.closeStores = closeRedis;
 
   // Serve built React Security Console in production/Docker while keeping strict CSP on API routes
   const clientDist = path.join(__dirname, 'client', 'dist');

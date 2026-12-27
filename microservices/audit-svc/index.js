@@ -36,7 +36,7 @@ function createAuditServiceApp({ auditKey, serviceSecret, models = {} } = {}) {
     try {
       const { username, action, status } = req.body || {};
       if (typeof action !== 'string' || typeof status !== 'number') {
-        return res.status(400).json({ error: 'action aur numeric status chahiye' });
+        return res.status(400).json({ error: 'action and numeric status are required' });
       }
       await record({ username: username || 'unknown', action, status }, auditKey, Audit);
       return res.status(202).json({ ok: true });

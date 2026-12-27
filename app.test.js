@@ -38,9 +38,9 @@ test('assist draftReminder sends only finding counts and policy citations to LLM
         capturedParams = params;
         return {
           content: [
-            { type: 'text', text: 'Kripya apna mailbox clean karein. ' },
+            { type: 'text', text: 'Please remove exposed sensitive items ' },
             { type: 'tool_use', id: 'ignored' },
-            { type: 'text', text: 'Dhanyavaad.' },
+            { type: 'text', text: 'from your mailbox. Thank you.' },
           ],
         };
       },
@@ -52,7 +52,7 @@ test('assist draftReminder sends only finding counts and policy citations to LLM
     fakeClient,
     [{ id: 'POL-02', title: 'PAN Retention', content: 'Mask PAN in CRM.' }]
   );
-  assert.strictEqual(out, 'Kripya apna mailbox clean karein. Dhanyavaad.');
+  assert.strictEqual(out, 'Please remove exposed sensitive items from your mailbox. Thank you.');
   assert.ok(capturedParams.messages[0].content.includes('{"PAN":2,"PASSWORD":1}'));
   assert.ok(capturedParams.messages[0].content.includes('[POL-02]'));
 
@@ -65,7 +65,7 @@ test('assist draftReminder sends only finding counts and policy citations to LLM
   if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
 });
 
-test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', async (t) => {
+test('auth, roles, tasks, cache, RAG, OCR, blast-radius and zero raw PII leak', async (t) => {
   t.mock.method(Scan, 'create', async () => {});
   t.mock.method(Scan, 'aggregate', async () => [
     { _id: 'emp-1', risk: 7, findings: [{ type: 'PAN', weight: 7 }], scannedAt: new Date().toISOString() },

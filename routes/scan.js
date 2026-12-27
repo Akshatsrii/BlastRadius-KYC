@@ -15,39 +15,40 @@ function isSupportedImageMagic(buf) {
   return isPng || isJpeg || isWebp;
 }
 
-function validateScanBody(body) {
-  const { employeeId, mails } = body || {};
+function validateScanBody(body, caller) {
+  const { mails } = body || {};
+  const rawEmployeeId = caller?.role === 'user' ? caller.username : body?.employeeId;
   if (
-    typeof employeeId !== 'string' ||
-    !employeeId.trim() ||
-    employeeId.trim().length > 80 ||
+    typeof rawEmployeeId !== 'string' ||
+    !rawEmployeeId.trim() ||
+    rawEmployeeId.trim().length > 80 ||
     !Array.isArray(mails) ||
     !mails.every((m) => typeof m === 'string')
   ) {
-    return 'employeeId aur mails chahiye';
+    return { error: 'Valid account identifier and mails array are required' };
   }
   if (mails.length > MAX_MAILS) {
-    return `mails limit exceeded (max ${MAX_MAILS})`;
+    return { error: `Mails limit exceeded (max ${MAX_MAILS})` };
   }
   if (mails.some((m) => m.length > MAX_MAIL_CHARS)) {
-    return `single mail length exceeded (max ${MAX_MAIL_CHARS} chars)`;
+    return { error: `Single entry length exceeded (max ${MAX_MAIL_CHARS} chars)` };
   }
-  return null;
+  return { employeeId: rawEmployeeId.trim(), mails };
 }
 
-function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter }) {
+function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter, presenceStore }) {
   const router = express.Router();
   const applyScanLimit = scanLimiter ? [scanLimiter] : [];
   const applyExpensiveLimit = expensiveLimiter ? [expensiveLimiter] : [];
 
-  router.post('/scan', allow('scanner'), ...applyScanLimit, async (req, res) => {
+  router.post('/scan', allow('user', 'scanner'), ...applyScanLimit, async (req, res) => {
     try {
-      const validationError = validateScanBody(req.body);
-      if (validationError) return res.status(400).json({ error: validationError });
+      const checked = validateScanBody(req.body, req.user);
+      if (checked.error) return res.status(400).json({ error: checked.error });
 
-      const { employeeId, mails } = req.body;
-      const findings = scan(mails);
-      const result = await scanService.persistFindings(employeeId.trim(), findings);
+      const findings = scan(checked.mails);
+      const result = await scanService.persistFindings(checked.employeeId, findings);
+      if (presenceStore) await presenceStore.touch(req.user.username, { role: req.user.role });
       return res.json(result);
     } catch (err) {
       console.error('Scan error:', err.message);
@@ -55,17 +56,14 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scan
     }
   });
 
-  router.post('/scan/async', allow('scanner'), ...applyScanLimit, (req, res) => {
-    const validationError = validateScanBody(req.body);
-    if (validationError) return res.status(400).json({ error: validationError });
-
-    const { employeeId, mails } = req.body;
+  router.post('/scan/async', allow('user', 'scanner'), ...applyScanLimit, (req, res) => {
+    const checked = validateScanBody(req.body, req.user);
+    if (checked.error) return res.status(400).json({ error: checked.error });
 
     try {
-      const cleanEmployeeId = employeeId.trim();
       const jobId = scanQueue.enqueue(async () => {
-        const findings = scan(mails);
-        return scanService.persistFindings(cleanEmployeeId, findings);
+        const findings = scan(checked.mails);
+        return scanService.persistFindings(checked.employeeId, findings);
       });
       return res.status(202).json({ jobId, status: 'queued' });
     } catch (err) {
@@ -73,35 +71,37 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scan
     }
   });
 
-  router.get('/jobs/:id', allow('scanner', 'admin'), (req, res) => {
+  router.get('/jobs/:id', allow('user', 'scanner', 'admin'), (req, res) => {
     const job = scanQueue.get(req.params.id);
-    if (!job) return res.status(404).json({ error: 'job nahi mila' });
+    if (!job) return res.status(404).json({ error: 'Scan job not found' });
     return res.json(job);
   });
 
-  router.post('/scan/image', allow('scanner'), ...applyExpensiveLimit, async (req, res) => {
+  router.post('/scan/image', allow('user', 'scanner'), ...applyExpensiveLimit, async (req, res) => {
     try {
-      const { employeeId, imageBase64 } = req.body || {};
+      const rawEmployeeId = req.user.role === 'user' ? req.user.username : req.body?.employeeId;
+      const { imageBase64 } = req.body || {};
       if (
-        typeof employeeId !== 'string' ||
-        !employeeId.trim() ||
+        typeof rawEmployeeId !== 'string' ||
+        !rawEmployeeId.trim() ||
         typeof imageBase64 !== 'string' ||
         !imageBase64.trim()
       ) {
-        return res.status(400).json({ error: 'employeeId aur imageBase64 chahiye' });
+        return res.status(400).json({ error: 'Account identifier and imageBase64 payload are required' });
       }
 
       const stripped = imageBase64.replace(/^data:image\/[a-zA-Z0-9+-]+;base64,/, '');
       const buffer = Buffer.from(stripped, 'base64');
       if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024) {
-        return res.status(400).json({ error: 'image size 1B se 2MB ke beech honi chahiye' });
+        return res.status(400).json({ error: 'Image size must be between 1B and 2MB' });
       }
       if (!isSupportedImageMagic(buffer)) {
-        return res.status(400).json({ error: 'Sirf valid PNG, JPEG, ya WEBP image allowed hai' });
+        return res.status(400).json({ error: 'Only valid PNG, JPEG, or WEBP images are supported' });
       }
 
       const { confidence, findings } = await scanImage(buffer);
-      const { risk } = await scanService.persistFindings(employeeId.trim(), findings);
+      const { risk } = await scanService.persistFindings(rawEmployeeId.trim(), findings);
+      if (presenceStore) await presenceStore.touch(req.user.username, { role: req.user.role });
       return res.json({ confidence, risk, findings });
     } catch (err) {
       console.error('OCR scan error:', err.message);
@@ -109,10 +109,10 @@ function createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scan
     }
   });
 
-  router.post('/scan/redact', allow('scanner', 'admin'), ...applyScanLimit, (req, res) => {
+  router.post('/scan/redact', allow('user', 'scanner', 'admin'), ...applyScanLimit, (req, res) => {
     const { mails } = req.body || {};
     if (!Array.isArray(mails) || mails.length === 0 || mails.length > 100 || !mails.every((m) => typeof m === 'string' && m.length <= MAX_MAIL_CHARS)) {
-      return res.status(400).json({ error: 'Valid mails array (1..100 items) chahiye' });
+      return res.status(400).json({ error: 'Valid mails array (1..100 items) is required' });
     }
     let totalRedacted = 0;
     const typeSet = new Set();

@@ -34,8 +34,11 @@ export default function SocShell({ auth, navItems, activeNav, onLogout, liveLabe
           </span>
           <span className="soc-top-sep" />
           <div className="soc-user-chip">
-            <span className="soc-avatar">{(auth.username || 'U')[0].toUpperCase()}</span>
-            <span className="soc-username">{auth.username}</span>
+            <span className="soc-avatar">{(auth.fullName || auth.username || 'U')[0].toUpperCase()}</span>
+            <span className="adm-user-meta">
+              <strong className="soc-username">{auth.fullName || auth.username}</strong>
+              <small>@{auth.username}</small>
+            </span>
             <button
               type="button"
               className="soc-chev-btn"

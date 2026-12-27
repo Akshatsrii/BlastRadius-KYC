@@ -1,6 +1,6 @@
 export default function CompliancePanel({ compliance }) {
   if (!compliance) {
-    return <p className="empty">Compliance posture data load nahi hua.</p>;
+    return <p className="empty">Compliance posture metrics are not available yet.</p>;
   }
 
   const gradeColor =

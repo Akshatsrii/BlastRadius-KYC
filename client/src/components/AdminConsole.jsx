@@ -45,6 +45,9 @@ function computeGraphPreview(selectedGraph, simulation, cutEdges, fallbackEmp) {
 export default function AdminConsole({
   auth,
   rows,
+  adminUsers = [],
+  autoSync = true,
+  onToggleAutoSync,
   tasks,
   taskStatus,
   compliance,
@@ -155,7 +158,21 @@ export default function AdminConsole({
     { id: 'audit', label: 'Audit Log' },
     { id: 'telemetry', label: 'SRE Telemetry' },
     { id: 'agent', label: 'AI Triage Agent' },
+    { id: 'users', label: `Users & KYC (${adminUsers.length})` },
   ];
+
+  const filteredUsers = adminUsers.filter((u) => {
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    return (
+      u.username?.toLowerCase().includes(q) ||
+      u.fullName?.toLowerCase().includes(q) ||
+      u.email?.toLowerCase().includes(q) ||
+      u.kycStatus?.toLowerCase().includes(q)
+    );
+  });
+
+  const onlineUsersCount = adminUsers.filter((u) => u.online).length;
 
   return (
     <div className="adm-shell">
@@ -207,10 +224,10 @@ export default function AdminConsole({
               onClick={() => setMenuOpen((v) => !v)}
               aria-expanded={menuOpen}
             >
-              <span className="soc-avatar">{(auth.username || 'A')[0].toUpperCase()}</span>
+              <span className="soc-avatar">{(auth.fullName || auth.username || 'A')[0].toUpperCase()}</span>
               <span className="adm-user-meta">
-                <strong>{auth.username}</strong>
-                <small>Security Admin</small>
+                <strong>{auth.fullName || auth.username}</strong>
+                <small>Security Admin &bull; {onlineUsersCount} Online</small>
               </span>
               <span aria-hidden="true">▾</span>
             </button>
@@ -287,8 +304,13 @@ export default function AdminConsole({
             </button>
 
             <div className="adm-nav-section-lbl">OPERATIONS</div>
-            <button type="button" className="adm-nav-item" onClick={() => setTab('telemetry')}>
+            <button
+              type="button"
+              className={`adm-nav-item ${tab === 'users' ? 'active' : ''}`}
+              onClick={() => setTab('users')}
+            >
               <span>Users &amp; Access</span>
+              {adminUsers.length > 0 && <span className="adm-nav-badge">{adminUsers.length}</span>}
             </button>
             <button type="button" className="adm-nav-item" onClick={() => setTab('telemetry')}>
               <span>Security Settings</span>
@@ -328,6 +350,17 @@ export default function AdminConsole({
               </p>
             </div>
             <div className="adm-head-actions">
+              {onToggleAutoSync && (
+                <button
+                  type="button"
+                  className={`adm-outline-btn adm-sync-btn ${autoSync ? 'active' : ''}`}
+                  onClick={onToggleAutoSync}
+                  title="Poll live user logins, KYC submissions, and risk scores every 10 seconds"
+                >
+                  <i className={autoSync ? 'live-dot' : 'offline-dot'} />{' '}
+                  {autoSync ? 'Auto-Sync: ON' : 'Auto-Sync: OFF'}
+                </button>
+              )}
               <button type="button" className="adm-outline-btn" disabled={loading} onClick={onRefresh}>
                 ↻ {loading ? 'Refreshing...' : 'Refresh'}
               </button>
@@ -746,7 +779,7 @@ export default function AdminConsole({
                 </div>
 
                 {filteredRows.length === 0 ? (
-                  <p className="empty">Koi matching scan record nahi mila.</p>
+                  <p className="empty">No matching scan records found.</p>
                 ) : (
                   <div className="table-wrap">
                     <table>
@@ -865,6 +898,115 @@ export default function AdminConsole({
                 </>
               )}
               {tab === 'agent' && <AgentPanel token={auth.token} employees={rows} />}
+              {tab === 'users' && (
+                <div className="adm-users-panel">
+                  <div className="soc-results-head" style={{ marginBottom: 14 }}>
+                    <div>
+                      <strong>Registered Customer &amp; Operator Directory ({filteredUsers.length})</strong>
+                      <p className="soc-muted" style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>
+                        Live Redis presence, masked AES-256-GCM KYC verification state, and real-time risk score. Zero raw PII exposed.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span className="adm-online-pill">
+                        <i className="live-dot" /> {onlineUsersCount} Online Now
+                      </span>
+                      <button type="button" className="adm-outline-btn" disabled={loading} onClick={onRefresh}>
+                        Sync Directory
+                      </button>
+                    </div>
+                  </div>
+
+                  {filteredUsers.length === 0 ? (
+                    <p className="empty">No registered users match the active filter.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>User / Full Name</th>
+                            <th>Live Status</th>
+                            <th>KYC Status</th>
+                            <th>Verified Bank &amp; ID Vault (Masked)</th>
+                            <th>Risk</th>
+                            <th>Last Activity</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredUsers.map((u) => (
+                            <tr key={u.username}>
+                              <td>
+                                <div><strong>{u.fullName || u.username}</strong></div>
+                                <div className="soc-muted" style={{ fontSize: '0.78rem' }}>
+                                  <code>@{u.username}</code> &bull; {u.role}
+                                  {u.email ? ` • ${u.email}` : ''}
+                                </div>
+                              </td>
+                              <td>
+                                <span className={`adm-online-pill ${u.online ? '' : 'offline'}`}>
+                                  <i className={u.online ? 'live-dot' : 'offline-dot'} />
+                                  {u.online ? 'Online' : 'Offline'}
+                                </span>
+                                {u.emailVerified && (
+                                  <div style={{ marginTop: 4, fontSize: '0.72rem', color: '#047857', fontWeight: 700 }}>
+                                    OTP Verified
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`adm-kyc-pill ${u.kycStatus === 'verified' ? 'verified' : 'pending'}`}>
+                                  {u.kycStatus === 'verified' ? 'KYC Verified' : 'Pending KYC'}
+                                </span>
+                              </td>
+                              <td style={{ fontSize: '0.8rem' }}>
+                                {u.accountVerified ? (
+                                  <>
+                                    <div>
+                                      <b>Bank:</b> {u.ifscMasked || '—'} / {u.accountLast4 || '—'}
+                                    </div>
+                                    <div>
+                                      <b>PAN:</b> {u.panMasked || '—'} &bull; <b>Aadhaar:</b> {u.aadhaarMasked || '—'}
+                                    </div>
+                                    {u.phoneMasked && <div><b>Mobile:</b> {u.phoneMasked}</div>}
+                                  </>
+                                ) : (
+                                  <span className="soc-muted">Not submitted yet</span>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`badge ${(u.risk || 0) >= 15 ? 'high' : (u.risk || 0) > 0 ? 'med' : 'clean'}`}>
+                                  {u.risk ?? 0}
+                                </span>
+                              </td>
+                              <td style={{ fontSize: '0.78rem' }}>
+                                <div>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never logged in'}</div>
+                                {u.scannedAt && (
+                                  <div className="soc-muted">Scan: {new Date(u.scannedAt).toLocaleString()}</div>
+                                )}
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  disabled={loading}
+                                  onClick={() => {
+                                    onInspectGraph(u.username);
+                                    onInspectHistory(u.username);
+                                    setTab('exposure');
+                                  }}
+                                >
+                                  Inspect Graph
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
         </main>

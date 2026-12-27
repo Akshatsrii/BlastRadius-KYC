@@ -33,6 +33,7 @@ test('JWT revocation via /logout, strict CSP headers, DoS bounds, CSV CWE-1236, 
   t.mock.method(User, 'findOne', async ({ username }) =>
     username === 'admin1' ? { username: 'admin1', role: 'admin', passwordHash } : null
   );
+  t.mock.method(User, 'updateOne', async () => ({}));
   t.mock.method(Scan, 'create', async () => {});
   t.mock.method(Scan, 'aggregate', async () => []);
   t.mock.method(Task, 'updateMany', async () => ({}));

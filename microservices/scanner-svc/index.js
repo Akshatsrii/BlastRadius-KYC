@@ -97,7 +97,7 @@ function createScannerServiceApp({
         mails.length > 500 ||
         !mails.every((m) => typeof m === 'string' && m.length <= 50_000)
       ) {
-        return res.status(400).json({ error: 'Valid employeeId aur mails chahiye' });
+        return res.status(400).json({ error: 'Valid employeeId and mails array are required' });
       }
       const cleanId = employeeId.trim();
       const findings = scan(mails);
@@ -118,7 +118,7 @@ function createScannerServiceApp({
       mails.length > 500 ||
       !mails.every((m) => typeof m === 'string' && m.length <= 50_000)
     ) {
-      return res.status(400).json({ error: 'Valid employeeId aur mails chahiye' });
+      return res.status(400).json({ error: 'Valid employeeId and mails array are required' });
     }
     const cleanId = employeeId.trim();
     const jobId = scanQueue.enqueue(async () => {
@@ -132,7 +132,7 @@ function createScannerServiceApp({
 
   app.get('/internal/jobs/:id', guard, (req, res) => {
     const job = scanQueue.get(req.params.id);
-    if (!job) return res.status(404).json({ error: 'job nahi mila' });
+    if (!job) return res.status(404).json({ error: 'Job not found' });
     return res.json(job);
   });
 
@@ -140,12 +140,12 @@ function createScannerServiceApp({
     try {
       const { employeeId, imageBase64 } = req.body || {};
       if (typeof employeeId !== 'string' || !employeeId.trim() || typeof imageBase64 !== 'string') {
-        return res.status(400).json({ error: 'employeeId aur imageBase64 chahiye' });
+        return res.status(400).json({ error: 'employeeId and imageBase64 are required' });
       }
       const stripped = imageBase64.replace(/^data:image\/[a-zA-Z0-9+-]+;base64,/, '');
       const buffer = Buffer.from(stripped, 'base64');
       if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024 || !isSupportedImageMagic(buffer)) {
-        return res.status(400).json({ error: 'Valid PNG/JPEG/WEBP image (<=2MB) chahiye' });
+        return res.status(400).json({ error: 'Valid PNG/JPEG/WEBP image (<=2MB) is required' });
       }
       const cleanId = employeeId.trim();
       const { confidence, findings } = await scanImage(buffer);
@@ -160,7 +160,7 @@ function createScannerServiceApp({
   app.post('/internal/scan/redact', guard, (req, res) => {
     const { mails } = req.body || {};
     if (!Array.isArray(mails) || mails.length === 0 || mails.length > 100 || !mails.every((m) => typeof m === 'string' && m.length <= 50_000)) {
-      return res.status(400).json({ error: 'Valid mails array chahiye' });
+      return res.status(400).json({ error: 'Valid mails array is required' });
     }
     let totalRedacted = 0;
     const typeSet = new Set();
@@ -232,14 +232,14 @@ function createScannerServiceApp({
 
   app.post('/internal/tasks/:id/approve', guard, async (req, res) => {
     try {
-      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid task id' });
       const approvedBy = String(req.body?.approvedBy || 'admin');
       const task = await Task.findOneAndUpdate(
         { _id: req.params.id, status: 'pending' },
         { status: 'approved', approvedBy },
         { returnDocument: 'after' }
       );
-      if (!task) return res.status(404).json({ error: 'pending task nahi mila' });
+      if (!task) return res.status(404).json({ error: 'Pending task not found' });
       return res.json(task);
     } catch (err) {
       return res.status(500).json({ error: err.message });
@@ -248,11 +248,11 @@ function createScannerServiceApp({
 
   app.post('/internal/tasks/:id/co-approve', guard, async (req, res) => {
     try {
-      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid task id' });
       const coApprover = String(req.body?.approvedBy || 'admin');
       const existing = await Task.findById(req.params.id);
       if (!existing || existing.status !== 'approved') {
-        return res.status(404).json({ error: 'approved task nahi mila' });
+        return res.status(404).json({ error: 'Approved task not found' });
       }
       if (existing.approvedBy && existing.approvedBy === coApprover) {
         return res.status(409).json({ error: '4-eyes policy: second approver must be a different admin' });
@@ -267,7 +267,7 @@ function createScannerServiceApp({
 
   app.post('/internal/tasks/:id/reject', guard, async (req, res) => {
     try {
-      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'galat id' });
+      if (!OBJECT_ID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid task id' });
       const reason = String(req.body?.reason || 'Marked as false positive').slice(0, 240);
       const approvedBy = String(req.body?.approvedBy || 'admin');
       const task = await Task.findOneAndUpdate(
@@ -275,7 +275,7 @@ function createScannerServiceApp({
         { status: 'rejected', rejectionReason: reason, approvedBy },
         { returnDocument: 'after' }
       );
-      if (!task) return res.status(404).json({ error: 'active task nahi mila' });
+      if (!task) return res.status(404).json({ error: 'Active task not found' });
       return res.json(task);
     } catch (err) {
       return res.status(500).json({ error: err.message });

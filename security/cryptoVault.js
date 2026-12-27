@@ -8,7 +8,7 @@ const HKDF_SALT = 'blastradius-kyc-vault-salt-v2';
 
 function assertMasterSecret(masterSecret) {
   if (typeof masterSecret !== 'string' || masterSecret.length < 32) {
-    throw new Error('VAULT_KEY kam se kam 32 characters ka hona chahiye');
+    throw new Error('VAULT_KEY must be at least 32 characters');
   }
 }
 

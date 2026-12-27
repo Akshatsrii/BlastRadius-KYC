@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiRequest } from './api';
-import ScannerConsole from './components/ScannerConsole';
+import UserPortal from './components/UserPortal';
 import AdminConsole from './components/AdminConsole';
 
 export default function App() {
-  const [auth, setAuth] = useState(null); // { token, role, username }
+  const [auth, setAuth] = useState(null); // { token, role, username, fullName }
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [regFullName, setRegFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regOtp, setRegOtp] = useState('');
+  const [otpPreview, setOtpPreview] = useState(null);
+  const [otpSending, setOtpSending] = useState(false);
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -12,6 +18,8 @@ export default function App() {
   const [mfaChallenge, setMfaChallenge] = useState(false);
   const [tab, setTab] = useState('exposure');
   const [rows, setRows] = useState([]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [autoSync, setAutoSync] = useState(true);
   const [tasks, setTasks] = useState([]);
   const [taskStatus, setTaskStatus] = useState('pending');
   const [compliance, setCompliance] = useState(null);
@@ -39,7 +47,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   async function loadAdminData(token, statusFilter = taskStatus) {
-    const [riskRes, taskRes, compRes, verifyRes, proofRes, logsRes, alertsRes, healthRes, metricsRes] =
+    const [riskRes, taskRes, compRes, verifyRes, proofRes, logsRes, alertsRes, healthRes, metricsRes, usersRes] =
       await Promise.all([
         apiRequest('/risk', token),
         apiRequest(`/tasks?status=${encodeURIComponent(statusFilter)}`, token),
@@ -50,8 +58,10 @@ export default function App() {
         apiRequest('/audit/alerts', token),
         apiRequest('/health'),
         apiRequest('/metrics', token),
+        apiRequest('/admin/users', token).catch(() => ({ data: [] })),
       ]);
     setRows(riskRes.data);
+    setAdminUsers(Array.isArray(usersRes?.data) ? usersRes.data : []);
     setCacheStatus(riskRes.cacheHeader || '');
     setTasks(taskRes.data);
     setCompliance(compRes.data);
@@ -73,6 +83,14 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (!auth || auth.role !== 'admin' || !autoSync) return undefined;
+    const timer = setInterval(() => {
+      loadAdminData(auth.token, taskStatus).catch(() => {});
+    }, 10000);
+    return () => clearInterval(timer);
+  });
+
   async function runAction(fn) {
     setError('');
     setLoading(true);
@@ -83,6 +101,47 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSendOtp() {
+    const email = regEmail.trim();
+    if (!email) {
+      setError('Enter your email address before requesting a verification OTP.');
+      return;
+    }
+    setError('');
+    setOtpSending(true);
+    try {
+      const { data } = await apiRequest('/otp/send', '', {
+        method: 'POST',
+        body: JSON.stringify({ email, purpose: 'register' }),
+      });
+      setOtpPreview(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOtpSending(false);
+    }
+  }
+
+  function handleRegister(e) {
+    e.preventDefault();
+    const payload = {
+      fullName: regFullName.trim(),
+      username: loginUser.trim(),
+      email: regEmail.trim(),
+      password: loginPass,
+    };
+    if (regOtp.trim()) payload.otp = regOtp.trim();
+    runAction(async () => {
+      const { data } = await apiRequest('/register', '', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setOtpPreview(null);
+      setRegOtp('');
+      setAuth(data);
+    });
   }
 
   function handleLogin(e) {
@@ -119,6 +178,9 @@ export default function App() {
     }
     setAuth(null);
     setRows([]);
+    setAdminUsers([]);
+    setOtpPreview(null);
+    setRegOtp('');
     setTasks([]);
     setCompliance(null);
     setAuditVerify(null);
@@ -337,7 +399,7 @@ export default function App() {
                     <path d="m9.1 12.1 2 2 3.9-4.1" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
-                <span>Zero-PII<br />Scanning</span>
+                <span>Zero-PII<br />KYC Vault</span>
               </div>
 
               <div className="login-feature-card">
@@ -379,7 +441,10 @@ export default function App() {
             </div>
           </section>
 
-          <form className="login-card-panel" onSubmit={handleLogin}>
+          <form
+            className="login-card-panel"
+            onSubmit={authMode === 'register' ? handleRegister : handleLogin}
+          >
             <div className="login-card-head">
               <img src="/assets/logo-b.png" alt="BlastRadius logo" className="login-card-logo" />
               <h1 className="login-card-title">
@@ -388,6 +453,33 @@ export default function App() {
               <p className="login-card-sub">
                 Pre-breach exposure, blast graph &amp; policy compliance console
               </p>
+              <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'login'}
+                  className={authMode === 'login' ? 'active' : ''}
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                  }}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'register'}
+                  className={authMode === 'register' ? 'active' : ''}
+                  onClick={() => {
+                    setAuthMode('register');
+                    setMfaChallenge(false);
+                    setError('');
+                  }}
+                >
+                  Create Account
+                </button>
+              </div>
               <div className="login-shield-divider" aria-hidden="true">
                 <span className="login-divider-line" />
                 <span className="login-shield-chip">
@@ -399,6 +491,72 @@ export default function App() {
                 <span className="login-divider-line" />
               </div>
             </div>
+
+            {authMode === 'register' && (
+              <>
+                <div className="login-field">
+                  <label htmlFor="reg-fullname" className="login-field-label">
+                    Full Legal Name
+                  </label>
+                  <div className="login-input-wrap">
+                    <input
+                      id="reg-fullname"
+                      name="fullName"
+                      value={regFullName}
+                      onChange={(e) => setRegFullName(e.target.value)}
+                      placeholder="e.g. Aarav Sharma"
+                      autoComplete="name"
+                      style={{ paddingLeft: 14 }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="login-field">
+                  <label htmlFor="reg-email" className="login-field-label">
+                    Email Address (OTP Verification)
+                  </label>
+                  <div className="otp-inline-row">
+                    <input
+                      id="reg-email"
+                      name="email"
+                      type="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      autoComplete="email"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="otp-send-btn"
+                      onClick={handleSendOtp}
+                      disabled={otpSending}
+                    >
+                      {otpSending ? 'Sending...' : 'Send Free OTP'}
+                    </button>
+                  </div>
+                  {otpPreview && (
+                    <div className="otp-preview-box">
+                      <span>
+                        Channel: <b>{otpPreview.channel}</b> (valid {Math.round((otpPreview.expiresInSec || 300) / 60)}m)
+                        {otpPreview.previewOtp && (
+                          <> &bull; Sandbox OTP: <code>{otpPreview.previewOtp}</code></>
+                        )}
+                      </span>
+                      <input
+                        aria-label="Email verification OTP"
+                        value={regOtp}
+                        onChange={(e) => setRegOtp(e.target.value)}
+                        placeholder="Enter 6-digit OTP"
+                        inputMode="numeric"
+                        maxLength={6}
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="login-field">
               <label htmlFor="login-username" className="login-field-label">
@@ -494,43 +652,51 @@ export default function App() {
                 <polyline points="10 17 15 12 10 7" />
                 <line x1="15" y1="12" x2="3" y2="12" />
               </svg>
-              {loading ? 'Signing in...' : 'Sign in to Console'}
+              {loading
+                ? authMode === 'register'
+                  ? 'Creating Account...'
+                  : 'Signing in...'
+                : authMode === 'register'
+                  ? 'Create Customer Account'
+                  : 'Sign in to Console'}
             </button>
 
-            <div className="login-demo-section">
-              <span className="login-demo-label">Quick Demo Fill:</span>
-              <div className="login-demo-row">
-                <button
-                  type="button"
-                  className="login-demo-btn"
-                  onClick={() => {
-                    setLoginUser('admin1');
-                    setLoginPass('MyLongPass456');
-                    setMfaChallenge(false);
-                  }}
-                >
-                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-                    <path d="M10 2 4 4.5v4.6c0 3.9 2.5 7.4 6 8.5 3.5-1.1 6-4.6 6-8.5V4.5L10 2Z" fill="#0f172a" />
-                    <path d="m7.7 9.8 1.6 1.6 3.1-3.2" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Admin (admin1)
-                </button>
-                <button
-                  type="button"
-                  className="login-demo-btn"
-                  onClick={() => {
-                    setLoginUser('scanner1');
-                    setLoginPass('MyLongPass123');
-                    setMfaChallenge(false);
-                  }}
-                >
-                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                    <path d="M3.5 7V4.5A1 1 0 0 1 4.5 3.5H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13M6.5 10h7" />
-                  </svg>
-                  Scanner (scanner1)
-                </button>
+            {authMode === 'login' && (
+              <div className="login-demo-section">
+                <span className="login-demo-label">Quick Demo Fill:</span>
+                <div className="login-demo-row">
+                  <button
+                    type="button"
+                    className="login-demo-btn"
+                    onClick={() => {
+                      setLoginUser('admin1');
+                      setLoginPass('MyLongPass456');
+                      setMfaChallenge(false);
+                    }}
+                  >
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
+                      <path d="M10 2 4 4.5v4.6c0 3.9 2.5 7.4 6 8.5 3.5-1.1 6-4.6 6-8.5V4.5L10 2Z" fill="#0f172a" />
+                      <path d="m7.7 9.8 1.6 1.6 3.1-3.2" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    Admin (admin1)
+                  </button>
+                  <button
+                    type="button"
+                    className="login-demo-btn"
+                    onClick={() => {
+                      setLoginUser('scanner1');
+                      setLoginPass('MyLongPass123');
+                      setMfaChallenge(false);
+                    }}
+                  >
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                      <path d="M3.5 7V4.5A1 1 0 0 1 4.5 3.5H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13M6.5 10h7" />
+                    </svg>
+                    Customer Demo (scanner1)
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {error && <p className="error" role="alert">{error}</p>}
 
@@ -555,14 +721,28 @@ export default function App() {
     );
   }
 
-  if (auth.role === 'scanner') {
-    return <ScannerConsole auth={auth} onLogout={handleLogout} />;
+  if (auth.role === 'user' || auth.role === 'scanner') {
+    return (
+      <UserPortal
+        auth={auth}
+        onLogout={handleLogout}
+        onProfileUpdated={(profile) =>
+          setAuth((prev) => ({
+            ...prev,
+            fullName: profile?.fullName || prev.fullName,
+          }))
+        }
+      />
+    );
   }
 
   return (
     <AdminConsole
       auth={auth}
       rows={rows}
+      adminUsers={adminUsers}
+      autoSync={autoSync}
+      onToggleAutoSync={() => setAutoSync((v) => !v)}
       tasks={tasks}
       taskStatus={taskStatus}
       compliance={compliance}

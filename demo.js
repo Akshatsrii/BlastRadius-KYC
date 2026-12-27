@@ -22,14 +22,14 @@ const login = async (username, password) =>
   const scan = (employeeId, mails) => call('/scan', scanner, { employeeId, mails });
 
   // Flow A: Scan -> Approve -> Clean rescan => tasks verified
-  console.log('1. Pehla scan (demo-emp):', await scan('demo-emp', ['PAN ABCDE1234F', 'password: Test@123']));
+  console.log('1. Initial scan (demo-emp):', await scan('demo-emp', ['PAN ABCDE1234F', 'password: Test@123']));
   const tasks = (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp');
   console.log('2. Tasks:', tasks.map((t) => t.action));
   for (const t of tasks) {
     await call(`/tasks/${t._id}/approve`, admin, null, 'POST');
   }
   console.log('3. Approved:', tasks.length);
-  console.log('4. Cleanup ke baad scan:', await scan('demo-emp', ['Kal meeting hai']));
+  console.log('4. Post-cleanup scan:', await scan('demo-emp', ['Monthly compliance review tomorrow']));
   console.log(
     '5. Remaining pending (demo-emp):',
     (await call('/tasks', admin)).filter((t) => t.employeeId === 'demo-emp').length

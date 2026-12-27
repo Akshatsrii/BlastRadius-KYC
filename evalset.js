@@ -14,7 +14,7 @@ for (const { text, expected } of cases) {
     if (expected.includes(type) && got.includes(type)) s.tp += 1;
     else if (got.includes(type)) {
       s.fp += 1;
-      misses.push(['GALAT MILA', type, text]);
+      misses.push(['FALSE_POSITIVE', type, text]);
     } else {
       s.fn += 1;
       misses.push(['MISS', type, text]);

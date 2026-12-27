@@ -11,7 +11,7 @@
     "build": "npm --prefix client run build",
     "db:migrate": "node db/migrate.js",
     "start": "node server.js",
-    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js shared.test.js auditSvc.test.js scannerSvc.test.js aiRagSvc.test.js mfa.test.js gateway.test.js compliance.test.js pgRepositories.test.js",
+    "test": "node --test app.test.js audit.test.js scanner.test.js cache.test.js graph.test.js rag.test.js mcp.test.js metrics.test.js agent.test.js security.test.js cryptoVault.test.js totp.test.js shared.test.js auditSvc.test.js scannerSvc.test.js aiRagSvc.test.js mfa.test.js gateway.test.js compliance.test.js pgRepositories.test.js userPortal.test.js",
     "mcp": "node mcp-server.js",
     "start:micro": "node start-microservices.js"
   },
@@ -27,6 +27,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.4",
     "pg": "^8.23.1",
+    "redis": "^6.4.0",
     "sharp": "^0.35.6",
     "tesseract.js": "^7.0.0"
   }

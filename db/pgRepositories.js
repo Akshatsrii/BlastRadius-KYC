@@ -5,11 +5,33 @@ function mapUser(row) {
     username: row.username,
     passwordHash: row.password_hash,
     role: row.role,
+    fullName: row.full_name || row.username,
+    email: row.email || null,
+    emailVerified: Boolean(row.email_verified),
+    lastLoginAt: row.last_login_at || null,
     mfaEnabled: row.mfa_enabled,
     mfaSecretEnc: row.mfa_secret_enc,
     failedLogins: row.failed_logins,
     lockedUntil: row.locked_until,
     createdAt: row.created_at,
+  };
+}
+
+function mapUserProfile(row) {
+  if (!row) return null;
+  return {
+    username: row.username,
+    fullName: row.full_name,
+    accountLast4: row.account_last4 || null,
+    ifscMasked: row.ifsc_masked || null,
+    panMasked: row.pan_masked || null,
+    aadhaarMasked: row.aadhaar_masked || null,
+    phoneMasked: row.phone_masked || null,
+    accountVerified: Boolean(row.account_verified),
+    kycStatus: row.kyc_status || 'pending',
+    kycDetailsEnc: row.kyc_details_enc || null,
+    blindHashes: row.blind_hashes || {},
+    updatedAt: row.updated_at,
   };
 }
 
@@ -57,18 +79,22 @@ function mapPgDuplicateError(err) {
 
 function createPgModels(pool) {
   const User = {
-    async findOne({ username }) {
+    async findOne({ username, email }) {
+      if (email) {
+        const { rows } = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [email]);
+        return mapUser(rows[0]);
+      }
       const { rows } = await pool.query('SELECT * FROM users WHERE username = $1 LIMIT 1', [username]);
       return mapUser(rows[0]);
     },
 
-    async create({ username, passwordHash, role, mfaEnabled = false }) {
+    async create({ username, passwordHash, role, fullName = null, email = null, emailVerified = false, mfaEnabled = false }) {
       try {
         const { rows } = await pool.query(
-          `INSERT INTO users (username, password_hash, role, mfa_enabled)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO users (username, password_hash, role, full_name, email, email_verified, mfa_enabled)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            RETURNING *`,
-          [username, passwordHash, role, Boolean(mfaEnabled)]
+          [username, passwordHash, role, fullName, email, Boolean(emailVerified), Boolean(mfaEnabled)]
         );
         return mapUser(rows[0]);
       } catch (err) {
@@ -85,6 +111,10 @@ function createPgModels(pool) {
       };
 
       if (update.passwordHash !== undefined) push('password_hash', update.passwordHash);
+      if (update.fullName !== undefined) push('full_name', update.fullName);
+      if (update.email !== undefined) push('email', update.email);
+      if (update.emailVerified !== undefined) push('email_verified', Boolean(update.emailVerified));
+      if (update.lastLoginAt !== undefined) push('last_login_at', update.lastLoginAt);
       if (update.mfaEnabled !== undefined) push('mfa_enabled', Boolean(update.mfaEnabled));
       if (update.mfaSecretEnc !== undefined) push('mfa_secret_enc', update.mfaSecretEnc);
       if (update.failedLogins !== undefined) push('failed_logins', update.failedLogins);
@@ -474,7 +504,87 @@ function createPgModels(pool) {
     },
   };
 
-  return { User, Scan, Task, Audit, AccessEdge, VaultToken };
+  const UserProfile = {
+    async findOne({ username }) {
+      const { rows } = await pool.query('SELECT * FROM user_profiles WHERE username = $1 LIMIT 1', [username]);
+      return mapUserProfile(rows[0]);
+    },
+
+    async upsert(profile) {
+      const { rows } = await pool.query(
+        `INSERT INTO user_profiles (
+           username, full_name, account_last4, ifsc_masked, pan_masked, aadhaar_masked,
+           phone_masked, account_verified, kyc_status, kyc_details_enc, blind_hashes, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, NOW())
+         ON CONFLICT (username) DO UPDATE SET
+           full_name = EXCLUDED.full_name,
+           account_last4 = EXCLUDED.account_last4,
+           ifsc_masked = EXCLUDED.ifsc_masked,
+           pan_masked = EXCLUDED.pan_masked,
+           aadhaar_masked = EXCLUDED.aadhaar_masked,
+           phone_masked = EXCLUDED.phone_masked,
+           account_verified = EXCLUDED.account_verified,
+           kyc_status = EXCLUDED.kyc_status,
+           kyc_details_enc = EXCLUDED.kyc_details_enc,
+           blind_hashes = EXCLUDED.blind_hashes,
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          profile.username,
+          profile.fullName,
+          profile.accountLast4 || null,
+          profile.ifscMasked || null,
+          profile.panMasked || null,
+          profile.aadhaarMasked || null,
+          profile.phoneMasked || null,
+          Boolean(profile.accountVerified),
+          profile.kycStatus || 'pending',
+          profile.kycDetailsEnc || null,
+          JSON.stringify(profile.blindHashes || {}),
+        ]
+      );
+      return mapUserProfile(rows[0]);
+    },
+
+    async listDirectory() {
+      const { rows } = await pool.query(`
+        SELECT
+          u.username,
+          COALESCE(p.full_name, u.full_name, u.username) AS "fullName",
+          u.email,
+          u.role,
+          u.email_verified AS "emailVerified",
+          u.mfa_enabled AS "mfaEnabled",
+          u.last_login_at AS "lastLoginAt",
+          u.created_at AS "createdAt",
+          COALESCE(p.kyc_status, 'pending') AS "kycStatus",
+          COALESCE(p.account_verified, FALSE) AS "accountVerified",
+          p.account_last4 AS "accountLast4",
+          p.ifsc_masked AS "ifscMasked",
+          p.pan_masked AS "panMasked",
+          p.aadhaar_masked AS "aadhaarMasked",
+          p.phone_masked AS "phoneMasked",
+          p.updated_at AS "profileUpdatedAt",
+          COALESCE(s.risk, 0) AS risk,
+          COALESCE(s.findings, '[]'::jsonb) AS findings,
+          s.created_at AS "scannedAt"
+        FROM users u
+        LEFT JOIN user_profiles p ON p.username = u.username
+        LEFT JOIN LATERAL (
+          SELECT risk, findings, created_at
+          FROM scans
+          WHERE employee_id = u.username
+          ORDER BY created_at DESC
+          LIMIT 1
+        ) s ON TRUE
+        ORDER BY COALESCE(p.updated_at, u.last_login_at, u.created_at) DESC
+      `);
+      return rows;
+    },
+  };
+
+  return { User, UserProfile, Scan, Task, Audit, AccessEdge, VaultToken };
 }
 
 module.exports = { createPgModels };

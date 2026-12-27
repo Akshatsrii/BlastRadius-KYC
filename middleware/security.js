@@ -73,7 +73,7 @@ function createExpensiveLimiter() {
     limit: 30,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: 'Too many heavy AI/OCR requests, thodi der baad try karo' },
+    message: { error: 'Too many heavy AI/OCR requests, please retry shortly' },
   });
 }
 

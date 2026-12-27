@@ -24,7 +24,7 @@ async function write(entry, key, AuditModel = Audit) {
       if (err.code !== 11000) throw err; // 11000 = duplicate seq race, retry with newer last
     }
   }
-  throw new Error('5 koshish ke baad bhi entry nahi likhi');
+  throw new Error('Failed to write audit entry after 5 retries');
 }
 
 function record(entry, key, AuditModel = Audit) {

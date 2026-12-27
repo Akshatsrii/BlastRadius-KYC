@@ -12,11 +12,15 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradiu
 
 let server;
 let pgPool;
+let activeApp;
 
 async function shutdown(signal) {
   console.log(`${signal} received, shutting down gracefully...`);
   if (server) {
     await new Promise((resolve) => server.close(resolve));
+  }
+  if (activeApp?.locals?.closeStores) {
+    await activeApp.locals.closeStores();
   }
   if (pgPool) {
     await pgPool.end();
@@ -41,6 +45,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
       models,
       databaseMode: 'neon-postgres',
     });
+    activeApp = app;
     server = app.listen(PORT, HOST, () =>
       console.log(`Server ready on ${HOST}:${PORT} (Neon Lakebase Postgres)`)
     );
@@ -51,6 +56,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
   const app = createApp(process.env.JWT_SECRET, process.env.AUDIT_KEY, {
     databaseMode: 'mongodb',
   });
+  activeApp = app;
   server = app.listen(PORT, HOST, () =>
     console.log(`Server ready on ${HOST}:${PORT} (MongoDB)`)
   );

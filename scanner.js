@@ -167,4 +167,4 @@ function scan(mails) {
   return [...found.values()];
 }
 
-module.exports = { scan, validLuhn, detectors };
+module.exports = { scan, validLuhn, validAadhaar, detectors };

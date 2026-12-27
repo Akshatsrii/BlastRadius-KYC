@@ -3,15 +3,19 @@ services:
     image: mongo:7
     volumes:
       - data:/data/db
+  redis:
+    image: redis:7-alpine
   api:
     build: .
     depends_on:
       - mongo
+      - redis
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       HOST: 0.0.0.0
       MONGO_URI: mongodb://mongo:27017/blastradius
+      REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET}
       AUDIT_KEY: ${AUDIT_KEY}
 volumes:

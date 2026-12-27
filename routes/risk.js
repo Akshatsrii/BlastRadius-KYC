@@ -6,8 +6,60 @@ const NODE_ID_RE = /^[a-zA-Z0-9._:-]{1,80}$/;
 const ALLOWED_TYPES = new Set(['employee', 'mailbox', 'shared_drive', 'kyc_vault', 'crm_export']);
 const ALLOWED_RELATIONS = new Set(['owns_mailbox', 'reads_drive', 'exports_report', 'accesses_vault']);
 
-function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, verify, riskCache }) {
+function createRiskRouter({ allow, User, UserProfile, Scan, AccessEdge, Task, Audit, auditKey, verify, riskCache, presenceStore }) {
   const router = express.Router();
+
+  router.get('/admin/users', allow('admin'), async (_req, res) => {
+    try {
+      const cached = riskCache?.getAsync ? await riskCache.getAsync('admin:users') : riskCache?.get('admin:users');
+      const onlineSet = presenceStore ? await presenceStore.listOnline() : new Set();
+
+      if (cached) {
+        return res.json(cached.map((u) => ({ ...u, online: onlineSet.has(u.username) })));
+      }
+
+      let directory = [];
+      if (UserProfile && typeof UserProfile.listDirectory === 'function') {
+        directory = await UserProfile.listDirectory();
+      } else if (User && typeof User.find === 'function') {
+        const users = await User.find().select('-passwordHash -mfaSecretEnc').lean();
+        const profiles = UserProfile && typeof UserProfile.find === 'function' ? await UserProfile.find().lean() : [];
+        const profileMap = new Map(profiles.map((p) => [p.username, p]));
+        const scans = await Scan.aggregate([{ $sort: { createdAt: -1 } }, { $group: { _id: '$employeeId', risk: { $first: '$risk' }, findings: { $first: '$findings' }, scannedAt: { $first: '$createdAt' } } }]);
+        const scanMap = new Map(scans.map((s) => [s._id, s]));
+        directory = users.map((u) => {
+          const p = profileMap.get(u.username);
+          const s = scanMap.get(u.username);
+          return {
+            username: u.username,
+            fullName: p?.fullName || u.fullName || u.username,
+            email: u.email || null,
+            role: u.role,
+            emailVerified: Boolean(u.emailVerified),
+            mfaEnabled: Boolean(u.mfaEnabled),
+            lastLoginAt: u.lastLoginAt || null,
+            createdAt: u.createdAt || null,
+            kycStatus: p?.kycStatus || 'pending',
+            accountVerified: Boolean(p?.accountVerified),
+            accountLast4: p?.accountLast4 || null,
+            ifscMasked: p?.ifscMasked || null,
+            panMasked: p?.panMasked || null,
+            aadhaarMasked: p?.aadhaarMasked || null,
+            phoneMasked: p?.phoneMasked || null,
+            risk: s?.risk ?? 0,
+            findings: s?.findings || [],
+            scannedAt: s?.scannedAt || null,
+          };
+        });
+      }
+
+      if (riskCache) riskCache.set('admin:users', directory);
+      return res.json(directory.map((u) => ({ ...u, online: onlineSet.has(u.username) })));
+    } catch (err) {
+      console.error('Admin users list error:', err.message);
+      return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   router.get('/risk', allow('admin'), async (_req, res) => {
     try {
@@ -42,7 +94,7 @@ function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, veri
   router.get('/risk/:employeeId/history', allow('admin'), async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();
-      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      if (!employeeId) return res.status(400).json({ error: 'Account identifier is required' });
 
       const history = await Scan.find({ employeeId })
         .sort({ createdAt: 1 })
@@ -70,7 +122,7 @@ function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, veri
   router.get('/blast-radius/:employeeId', allow('admin'), async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();
-      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      if (!employeeId) return res.status(400).json({ error: 'Account identifier is required' });
 
       const [edges, latestScan] = await Promise.all([
         AccessEdge.find().lean(),
@@ -99,7 +151,7 @@ function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, veri
         !NODE_ID_RE.test(to.trim()) ||
         from.trim() === to.trim()
       ) {
-        return res.status(400).json({ error: 'Valid non-self-loop from aur to node IDs chahiye' });
+        return res.status(400).json({ error: 'Valid non-self-loop source and target node IDs are required' });
       }
 
       const cleanType = ALLOWED_TYPES.has(toType) ? toType : 'shared_drive';
@@ -127,10 +179,10 @@ function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, veri
   router.post('/blast-radius/:employeeId/simulate', allow('admin'), async (req, res) => {
     try {
       const employeeId = req.params.employeeId.trim();
-      if (!employeeId) return res.status(400).json({ error: 'employeeId chahiye' });
+      if (!employeeId) return res.status(400).json({ error: 'Account identifier is required' });
       const { cutEdges } = req.body || {};
       if (!Array.isArray(cutEdges) || cutEdges.length > 20) {
-        return res.status(400).json({ error: 'cutEdges array (<=20) chahiye' });
+        return res.status(400).json({ error: 'cutEdges array (max 20) is required' });
       }
       const cleanCuts = cutEdges
         .filter((e) => e && typeof e.from === 'string' && typeof e.to === 'string')
@@ -153,11 +205,11 @@ function createRiskRouter({ allow, Scan, AccessEdge, Task, Audit, auditKey, veri
         !NODE_ID_RE.test(from.trim()) ||
         !NODE_ID_RE.test(to.trim())
       ) {
-        return res.status(400).json({ error: 'Valid from aur to node IDs chahiye' });
+        return res.status(400).json({ error: 'Valid source and target node IDs are required' });
       }
       const deleted = await AccessEdge.findOneAndDelete({ from: from.trim(), to: to.trim() });
       if (!deleted) {
-        return res.status(404).json({ error: 'custom edge nahi mila' });
+        return res.status(404).json({ error: 'Custom edge not found' });
       }
       return res.json({ deleted: true, from: deleted.from, to: deleted.to });
     } catch (err) {
