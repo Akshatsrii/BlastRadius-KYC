@@ -6,7 +6,7 @@ const { createPgModels } = require('./db/pgRepositories');
 const { runMigrations } = require('./db/migrate');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const DATABASE_URL = process.env.DATABASE_URL;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
 

@@ -333,4 +333,15 @@ test('auth, roles, tasks, cache, RAG, OCR, blast-radius aur raw value leak', asy
   assert.strictEqual(redactData.totalRedacted, 2);
   assert.ok(!redactData.redactedMails[0].includes('ABCDE1234F'));
   assert.ok(redactData.redactedMails[0].includes('[REDACTED:PAN]'));
+
+  const fs = require('fs');
+  const path = require('path');
+  if (fs.existsSync(path.join(__dirname, 'client', 'dist', 'index.html'))) {
+    const uiRes = await fetch(`http://127.0.0.1:${server.address().port}/`, {
+      headers: { Accept: 'text/html' },
+    });
+    assert.strictEqual(uiRes.status, 200);
+    assert.ok(uiRes.headers.get('content-security-policy').includes("default-src 'self'"));
+    assert.ok((await uiRes.text()).includes('BlastRadius'));
+  }
 });

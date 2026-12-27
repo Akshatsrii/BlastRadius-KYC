@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { scan } = require('./scanner');
 const draftReminder = require('./assist');
@@ -115,6 +117,27 @@ module.exports = function createApp(
   app.use(createRagRouter({ allow, rag }));
   app.use(createAuditRouter({ allow, Audit, auditKey, verify }));
   app.use(createAgentRouter({ allow, Scan, Task, AccessEdge, rag, agentRunner, expensiveLimiter }));
+
+  // Serve built React Security Console in production/Docker while keeping strict CSP on API routes
+  const clientDist = path.join(__dirname, 'client', 'dist');
+  if (fs.existsSync(path.join(clientDist, 'index.html'))) {
+    const uiCsp =
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+    app.use((req, res, next) => {
+      if (req.method === 'GET') {
+        res.setHeader('Content-Security-Policy', uiCsp);
+        res.setHeader('Cache-Control', req.path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-store');
+      }
+      next();
+    });
+    app.use(express.static(clientDist));
+    app.get('*', (req, res, next) => {
+      if (req.headers.accept && req.headers.accept.includes('text/html')) {
+        return res.sendFile(path.join(clientDist, 'index.html'));
+      }
+      return next();
+    });
+  }
 
   return app;
 };
