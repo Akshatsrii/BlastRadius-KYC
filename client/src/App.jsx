@@ -291,10 +291,15 @@ export default function App() {
       <main className="auth-shell">
         <form className="card login-card" onSubmit={handleLogin}>
           <div className="brand-row">
-            <span className="brand-badge">DSPM • Zero-PII Banking Security</span>
+            <div className="soc-brand-inline">
+              <img src="/assets/logo-b.png" alt="BlastRadius logo" className="soc-logo-sm" />
+              <span className="brand-badge">DSPM • Zero-PII Banking</span>
+            </div>
             <span className="live-dot-wrap"><i className="live-dot" /> Live</span>
           </div>
-          <h1>BlastRadius KYC</h1>
+          <h1>
+            BlastRadius <span className="text-orange">KYC</span>
+          </h1>
           <p className="subtitle">Pre-breach exposure, blast graph &amp; policy compliance console</p>
 
           <label>
