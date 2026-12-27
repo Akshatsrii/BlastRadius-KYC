@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react';
 import { apiRequest } from '../api';
+import InteractiveSparkline from './InteractiveSparkline';
 import SocShell from './SocShell';
 
 const FINDING_META = {
   AADHAAR: { label: 'Aadhaar Number', masked: 'xxxx-xxxx-1234', level: 'High', icon: 'id' },
+  AADHAAR_UNVERIFIED: { label: 'Aadhaar Card No.', masked: 'xxxx-xxxx-••••', level: 'High', icon: 'id' },
+  AADHAAR_MASKED: { label: 'Masked Aadhaar', masked: 'XXXX-XXXX-1234', level: 'Medium', icon: 'id' },
+  DOB: { label: 'Date of Birth', masked: 'DD/MM/YYYY (KYC)', level: 'Low', icon: 'card' },
   PASSWORD: { label: 'Exposed Password', masked: '•••••••• (Credential)', level: 'High', icon: 'key' },
   API_SECRET: { label: 'API Secret / Token', masked: 'sk-••••-redacted', level: 'High', icon: 'key' },
   CARD: { label: 'Payment Card', masked: 'xxxx-xxxx-xxxx-0366', level: 'High', icon: 'card' },
@@ -14,6 +18,44 @@ const FINDING_META = {
   PHONE: { label: 'Phone Number', masked: '+91-xxxxxx3210', level: 'Low', icon: 'phone' },
   IFSC: { label: 'IFSC Code', masked: 'SBIN0••••34', level: 'Low', icon: 'card' },
 };
+
+const BLAST_BARS = [
+  { x: 2, y: 22, h: 20, label: 'Mail', val: '180 rec' },
+  { x: 14, y: 14, h: 28, label: 'CRM', val: '310 rec' },
+  { x: 26, y: 24, h: 18, label: 'Tickets', val: '140 rec' },
+  { x: 38, y: 20, h: 22, label: 'Drive', val: '260 rec' },
+  { x: 50, y: 10, h: 32, label: 'Vault', val: '520 rec' },
+  { x: 62, y: 2, h: 40, label: 'Total', val: '1.2K rec', accent: true },
+];
+
+async function compressImageForOcr(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('File read failed'));
+    reader.readAsDataURL(file);
+  });
+  if (file.size <= 350 * 1024) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 1600;
+      const scale = img.width > maxW ? maxW / img.width : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.9));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
 
 function FindingIcon({ kind }) {
   if (kind === 'id') {
@@ -65,8 +107,10 @@ export default function ScannerConsole({ auth, onLogout }) {
 
   const [ocrPreview, setOcrPreview] = useState('/assets/aadhaar-sample.png');
   const [ocrOutput, setOcrOutput] = useState(null);
+  const [ocrScanning, setOcrScanning] = useState(false);
   const [ocrDurationSec, setOcrDurationSec] = useState('1.2');
   const [showOcrDetails, setShowOcrDetails] = useState(false);
+  const [hoveredBar, setHoveredBar] = useState(null);
 
   const [scansToday, setScansToday] = useState(12480);
   const [recentEvents, setRecentEvents] = useState([
@@ -175,24 +219,34 @@ export default function ScannerConsole({ auth, onLogout }) {
 
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     runAction(async () => {
+      setOcrScanning(true);
       const t0 = performance.now();
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('File read failed'));
-        reader.readAsDataURL(file);
-      });
-      setOcrPreview(base64);
-      const { data } = await apiRequest('/scan/image', auth.token, {
-        method: 'POST',
-        body: JSON.stringify({ employeeId: scanEmpId, imageBase64: base64 }),
-      });
-      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-      setOcrDurationSec(elapsed);
-      setOcrOutput(data);
-      setScansToday((c) => c + 1);
+      try {
+        const base64 = await compressImageForOcr(file);
+        setOcrPreview(base64);
+        const { data } = await apiRequest('/scan/image', auth.token, {
+          method: 'POST',
+          body: JSON.stringify({ employeeId: scanEmpId, imageBase64: base64 }),
+        });
+        const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+        setOcrDurationSec(elapsed);
+        setOcrOutput(data);
+        setScansToday((c) => c + 1);
+        const highCnt = data.findings.filter((f) => (FINDING_META[f.type]?.level || 'Medium') === 'High').length;
+        setRecentEvents((prev) => [
+          {
+            text: `OCR scan completed — ${data.findings.length} PII found (Conf: ${data.confidence}%, High: ${highCnt})`,
+            time: 'Just now',
+            status: 'Success',
+          },
+          ...prev.slice(0, 3),
+        ]);
+      } finally {
+        setOcrScanning(false);
+      }
     });
   };
 
@@ -395,10 +449,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                     <div className="spark-lbl">Scans Today</div>
                     <div className="spark-delta ok">↑ +12%</div>
                   </div>
-                  <svg viewBox="0 0 80 34" className="spark-svg">
-                    <path d="M2 30 Q18 28 28 22 T52 16 T78 6 L78 34 L2 34 Z" fill="#fed7aa66" />
-                    <path d="M2 30 Q18 28 28 22 T52 16 T78 6" fill="none" stroke="#f97316" strokeWidth="2" />
-                  </svg>
+                  <InteractiveSparkline tone="orange" stroke="#f97316" fill="#fed7aa" unitLabel="vol" />
                 </div>
               </div>
 
@@ -412,10 +463,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                     <div className="spark-lbl">High Risk</div>
                     <div className="spark-delta danger">↑ +1</div>
                   </div>
-                  <svg viewBox="0 0 80 34" className="spark-svg">
-                    <path d="M2 30 Q22 28 35 20 T58 24 T78 8 L78 34 L2 34 Z" fill="#fecaca77" />
-                    <path d="M2 30 Q22 28 35 20 T58 24 T78 8" fill="none" stroke="#ef4444" strokeWidth="2" />
-                  </svg>
+                  <InteractiveSparkline tone="red" stroke="#ef4444" fill="#fecaca" unitLabel="risk" />
                 </div>
               </div>
 
@@ -432,10 +480,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                     <div className="spark-val">98.7%</div>
                     <div className="spark-lbl">Compliance Score</div>
                   </div>
-                  <svg viewBox="0 0 80 34" className="spark-svg">
-                    <path d="M2 30 Q20 28 36 24 T60 18 T78 6 L78 34 L2 34 Z" fill="#bfdbfe77" />
-                    <path d="M2 30 Q20 28 36 24 T60 18 T78 6" fill="none" stroke="#2563eb" strokeWidth="2" />
-                  </svg>
+                  <InteractiveSparkline tone="blue" stroke="#2563eb" fill="#bfdbfe" unitLabel="score" />
                 </div>
               </div>
             </div>
@@ -619,8 +664,14 @@ export default function ScannerConsole({ auth, onLogout }) {
               </div>
 
               <div className="soc-ocr-split">
-                <div className="soc-doc-frame">
+                <div className={`soc-doc-frame ${ocrScanning ? 'scanning' : ''}`}>
                   <img src={ocrPreview} alt="KYC document scan preview" />
+                  {ocrScanning && (
+                    <div className="soc-scan-overlay" aria-live="polite">
+                      <span className="soc-scan-laser" />
+                      <span className="soc-scan-badge">Running Sharp + Tesseract OCR...</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="soc-detected-box">
@@ -634,27 +685,39 @@ export default function ScannerConsole({ auth, onLogout }) {
                   </div>
 
                   <div className="soc-detected-list">
-                    {displayedOcrFindings.map((item, idx) => (
-                      <div key={`${item.label}-${idx}`} className="soc-detected-item">
-                        <FindingIcon kind={item.icon} />
-                        <div className="soc-detected-meta">
-                          <div className="soc-detected-name">{item.label}</div>
-                          <div className="soc-detected-val">{item.value}</div>
-                        </div>
-                        <span className={`sev-badge ${item.level.toLowerCase()}`}>{item.level}</span>
+                    {displayedOcrFindings.length === 0 ? (
+                      <div className="soc-detected-empty">
+                        No KYC patterns extracted from this image. Try a sharp front-view Aadhaar or PAN card.
                       </div>
-                    ))}
+                    ) : (
+                      displayedOcrFindings.map((item, idx) => (
+                        <div key={`${item.label}-${idx}`} className="soc-detected-item">
+                          <FindingIcon kind={item.icon} />
+                          <div className="soc-detected-meta">
+                            <div className="soc-detected-name">{item.label}</div>
+                            <div className="soc-detected-val">{item.value}</div>
+                          </div>
+                          <span className={`sev-badge ${item.level.toLowerCase()}`}>{item.level}</span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
 
-              <div className="soc-ocr-banner">
-                <span className="soc-check-circle">✓</span>
+              <div className={`soc-ocr-banner ${ocrOutput && ocrOutput.findings.length === 0 ? 'warn' : ''}`}>
+                <span className="soc-check-circle">{ocrScanning ? '…' : ocrOutput && ocrOutput.findings.length === 0 ? '!' : '✓'}</span>
                 <div>
-                  <div className="soc-banner-title">OCR Completed Successfully!</div>
+                  <div className="soc-banner-title">
+                    {ocrScanning
+                      ? 'Analyzing KYC Document with OCR...'
+                      : ocrOutput && ocrOutput.findings.length === 0
+                        ? 'OCR Completed — Clean / Unmatched Image'
+                        : 'OCR Completed Successfully!'}
+                  </div>
                   <div className="soc-banner-sub">
                     Processed in {ocrDurationSec}s • {displayedOcrFindings.length} PII elements detected
-                    {ocrOutput ? ` • Confidence ${ocrOutput.confidence}%` : ' (Synthetic Sample)'}
+                    {ocrOutput ? ` • Confidence ${ocrOutput.confidence}% (Risk ${ocrOutput.risk})` : ' (Synthetic Sample)'}
                   </div>
                 </div>
               </div>
@@ -714,7 +777,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                 <strong>Compliance Posture</strong>
               </div>
               <div className="soc-posture-mini">
-                <svg width="62" height="62" viewBox="0 0 64 64">
+                <svg width="62" height="62" viewBox="0 0 64 64" className="soc-posture-ring">
                   <circle cx="32" cy="32" r="26" fill="none" stroke="#e2e8f0" strokeWidth="6" />
                   <circle
                     cx="32"
@@ -727,6 +790,7 @@ export default function ScannerConsole({ auth, onLogout }) {
                     strokeDasharray="163"
                     strokeDashoffset="4"
                     transform="rotate(-90 32 32)"
+                    className="soc-ring-progress"
                   />
                   <text x="32" y="36" textAnchor="middle" fontSize="12" fontWeight="700" fill="#0f172a">
                     98.7%
@@ -736,28 +800,43 @@ export default function ScannerConsole({ auth, onLogout }) {
                   <div className="soc-grade-title">Grade: A</div>
                   <div className="soc-muted-sm">All controls healthy</div>
                 </div>
-                <svg viewBox="0 0 70 28" width="70" height="28">
-                  <path d="M2 24 Q18 22 30 14 T52 10 T68 4" fill="none" stroke="#16a34a" strokeWidth="2.2" />
-                </svg>
+                <InteractiveSparkline tone="green" stroke="#16a34a" fill="#bbf7d0" className="spark-svg-sm" unitLabel="ok" />
               </div>
             </section>
 
             <section className="soc-card soc-mini-card">
               <div className="soc-mini-head">
                 <strong>⚡ Blast Radius Risk</strong>
+                {hoveredBar && (
+                  <span className="soc-bar-tip">
+                    {hoveredBar.label}: {hoveredBar.val}
+                  </span>
+                )}
               </div>
               <div className="soc-blast-mini">
                 <div>
                   <div className="soc-risk-low">{activeRisk >= 15 ? 'High' : 'Low'}</div>
                   <div className="soc-muted-sm">Current exposure: 1.2K records</div>
                 </div>
-                <svg viewBox="0 0 72 44" width="74" height="44" aria-hidden="true">
-                  <rect x="2" y="22" width="7" height="20" rx="2" fill="#cbd5e1" />
-                  <rect x="14" y="14" width="7" height="28" rx="2" fill="#cbd5e1" />
-                  <rect x="26" y="24" width="7" height="18" rx="2" fill="#cbd5e1" />
-                  <rect x="38" y="20" width="7" height="22" rx="2" fill="#cbd5e1" />
-                  <rect x="50" y="10" width="7" height="32" rx="2" fill="#cbd5e1" />
-                  <rect x="62" y="2" width="8" height="40" rx="2" fill="#f97316" />
+                <svg viewBox="0 0 74 44" width="84" height="48" className="soc-bars-svg" aria-label="Exposure bar chart">
+                  {BLAST_BARS.map((bar, i) => {
+                    const isActive = hoveredBar?.label === bar.label || (bar.accent && !hoveredBar);
+                    return (
+                      <rect
+                        key={bar.label}
+                        x={bar.x}
+                        y={bar.y}
+                        width={bar.accent ? 8 : 7}
+                        height={bar.h}
+                        rx="2"
+                        fill={isActive ? '#f97316' : '#cbd5e1'}
+                        className="soc-anim-bar"
+                        style={{ animationDelay: `${i * 60}ms` }}
+                        onMouseEnter={() => setHoveredBar(bar)}
+                        onMouseLeave={() => setHoveredBar(null)}
+                      />
+                    );
+                  })}
                 </svg>
               </div>
             </section>

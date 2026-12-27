@@ -5,6 +5,24 @@ const RULES = {
     slaHours: 12,
     dualControlRequired: true,
   },
+  AADHAAR_UNVERIFIED: {
+    action: 'Unverified KYC Aadhaar scan image ko verified vault mein move karke mailbox se hatao',
+    severity: 'high',
+    slaHours: 24,
+    dualControlRequired: false,
+  },
+  AADHAAR_MASKED: {
+    action: 'Masked Aadhaar document sharing ko access-controlled KYC vault tak restrict karo',
+    severity: 'medium',
+    slaHours: 48,
+    dualControlRequired: false,
+  },
+  DOB: {
+    action: 'KYC Date of Birth exposure ko encrypted vault ke bahar share hone se roko',
+    severity: 'low',
+    slaHours: 72,
+    dualControlRequired: false,
+  },
   PASSPORT: {
     action: 'Passport copy mailbox se purge karo aur encrypted KYC vault mein store karo',
     severity: 'high',

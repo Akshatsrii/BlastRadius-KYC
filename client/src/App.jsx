@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { apiRequest } from './api';
 import BlastGraph from './BlastGraph';
 import ScannerConsole from './components/ScannerConsole';
+import InteractiveSparkline from './components/InteractiveSparkline';
 import SocShell from './components/SocShell';
 import TasksPanel from './components/TasksPanel';
 import PolicyRagPanel from './components/PolicyRagPanel';
@@ -702,10 +703,7 @@ export default function App() {
                   {auditVerify?.firstBadIndex === -1 ? `Audit Intact (${auditVerify.entries})` : 'Check Chain'}
                 </div>
               </div>
-              <svg viewBox="0 0 80 34" className="spark-svg">
-                <path d="M2 30 Q18 28 28 22 T52 16 T78 6 L78 34 L2 34 Z" fill="#fed7aa66" />
-                <path d="M2 30 Q18 28 28 22 T52 16 T78 6" fill="none" stroke="#f97316" strokeWidth="2" />
-              </svg>
+              <InteractiveSparkline tone="orange" stroke="#f97316" fill="#fed7aa" unitLabel="vol" />
             </div>
           </div>
 
@@ -719,10 +717,7 @@ export default function App() {
                 <div className="spark-lbl">High Risk (≥15)</div>
                 <div className="spark-delta danger">Pending: {tasks.length}</div>
               </div>
-              <svg viewBox="0 0 80 34" className="spark-svg">
-                <path d="M2 30 Q22 28 35 20 T58 24 T78 8 L78 34 L2 34 Z" fill="#fecaca77" />
-                <path d="M2 30 Q22 28 35 20 T58 24 T78 8" fill="none" stroke="#ef4444" strokeWidth="2" />
-              </svg>
+              <InteractiveSparkline tone="red" stroke="#ef4444" fill="#fecaca" unitLabel="risk" />
             </div>
           </div>
 
@@ -737,14 +732,9 @@ export default function App() {
             <div className="spark-body">
               <div>
                 <div className="spark-val">{compliance ? `${compliance.score}%` : '—'}</div>
-                <div className="spark-lbl">
-                  Compliance {compliance ? `(${compliance.grade})` : 'Score'}
-                </div>
+                <div className="spark-lbl">Compliance Score</div>
               </div>
-              <svg viewBox="0 0 80 34" className="spark-svg">
-                <path d="M2 30 Q20 28 36 24 T60 18 T78 6 L78 34 L2 34 Z" fill="#bfdbfe77" />
-                <path d="M2 30 Q20 28 36 24 T60 18 T78 6" fill="none" stroke="#2563eb" strokeWidth="2" />
-              </svg>
+              <InteractiveSparkline tone="blue" stroke="#2563eb" fill="#bfdbfe" unitLabel="score" />
             </div>
           </div>
         </div>
