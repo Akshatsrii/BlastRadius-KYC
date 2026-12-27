@@ -56,7 +56,7 @@ export default function ScannerConsole({ auth, onLogout }) {
   const [leftTab, setLeftTab] = useState('mailbox'); // mailbox | redact | async
   const [scanEmpId, setScanEmpId] = useState('emp-demo');
   const [scanMails, setScanMails] = useState('');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [scanOutput, setScanOutput] = useState(null);
   const [redactOutput, setRedactOutput] = useState(null);
@@ -234,10 +234,7 @@ export default function ScannerConsole({ auth, onLogout }) {
         { type: 'PHONE', label: 'Phone Number', value: '+91-9876543210', level: 'Low', icon: 'phone' },
       ];
 
-  const filteredFindings = displayedMailboxFindings.filter((item) => {
-    const q = searchFilter.trim().toLowerCase();
-    return !q || item.label.toLowerCase().includes(q) || item.type.toLowerCase().includes(q);
-  });
+  const filteredFindings = displayedMailboxFindings;
 
   const displayedOcrFindings = ocrOutput
     ? ocrOutput.findings.map((f) => {
@@ -257,7 +254,7 @@ export default function ScannerConsole({ auth, onLogout }) {
     <div className="soc-shell">
       <header className="soc-topbar">
         <div className="soc-brand">
-          <img src="/assets/logo-b.png" alt="BlastRadius logo" className="soc-logo-img" />
+          <img src="/assets/bob-brand.png" alt="Bank of Baroda" className="soc-bob-brand" />
           <div className="soc-brand-divider" />
           <div>
             <div className="soc-brand-name">
@@ -265,19 +262,6 @@ export default function ScannerConsole({ auth, onLogout }) {
             </div>
             <div className="soc-brand-sub">Pre-Breach DSPM for Indian Banking</div>
           </div>
-        </div>
-
-        <div className="soc-search-wrap">
-          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="9" cy="9" r="6" />
-            <path d="m14 14 4 4" />
-          </svg>
-          <input
-            type="search"
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
-            placeholder="Search scans, risks, or users..."
-          />
         </div>
 
         <div className="soc-top-right">
@@ -288,9 +272,22 @@ export default function ScannerConsole({ auth, onLogout }) {
           <div className="soc-user-chip">
             <span className="soc-avatar">{(auth.username || 'S')[0].toUpperCase()}</span>
             <span className="soc-username">{auth.username}</span>
-            <button type="button" className="soc-logout-link" onClick={onLogout}>
-              Logout
+            <button
+              type="button"
+              className="soc-chev-btn"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Account menu"
+              aria-expanded={menuOpen}
+            >
+              ▾
             </button>
+            {menuOpen && (
+              <div className="soc-user-menu">
+                <button type="button" className="soc-logout-link" onClick={onLogout}>
+                  Sign out
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -307,7 +304,8 @@ export default function ScannerConsole({ auth, onLogout }) {
               }}
             >
               <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M3 6V4a1 1 0 0 1 1-1h2M14 3h2a1 1 0 0 1 1 1v2M17 14v2a1 1 0 0 1-1 1h-2M6 17H4a1 1 0 0 1-1-1v-2M6 10h8" />
+                <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+                <path d="m3.5 6 6.5 4.5L16.5 6" />
               </svg>
               <span>Scanner Console</span>
             </button>
@@ -321,9 +319,8 @@ export default function ScannerConsole({ auth, onLogout }) {
               }}
             >
               <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <rect x="3" y="4" width="14" height="12" rx="2" />
-                <circle cx="7.5" cy="8.5" r="1.2" />
-                <path d="m4 14 4-4 3 3 2-2 3 3" />
+                <rect x="3" y="4.5" width="14" height="11" rx="2" />
+                <path d="m4 7 6 4 6-4" />
               </svg>
               <span>OCR Image Scan</span>
             </button>
@@ -357,27 +354,99 @@ export default function ScannerConsole({ auth, onLogout }) {
               </svg>
               <span>Async Queue</span>
             </button>
+
+            <button
+              type="button"
+              className={`soc-nav-item ${navSection === 'reports' ? 'active' : ''}`}
+              onClick={() => {
+                setNavSection('reports');
+                handleDownloadOcrReport();
+              }}
+            >
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M4 16V9m4 7V5m4 11v-4m4 4V7" strokeLinecap="round" />
+              </svg>
+              <span>Reports</span>
+            </button>
+
+            <button
+              type="button"
+              className={`soc-nav-item ${navSection === 'compliance' ? 'active' : ''}`}
+              onClick={() => {
+                setNavSection('compliance');
+                setShowOcrDetails(true);
+              }}
+            >
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <circle cx="10" cy="10" r="7" />
+                <path d="m7.5 10 2 2 3.5-3.8" />
+              </svg>
+              <span>Compliance</span>
+            </button>
+
+            <button
+              type="button"
+              className={`soc-nav-item ${navSection === 'audit' ? 'active' : ''}`}
+              onClick={() => {
+                setNavSection('audit');
+                setShowOcrDetails(true);
+              }}
+            >
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <rect x="4" y="3.5" width="12" height="13" rx="1.5" />
+                <path d="M7 7.5h6M7 10.5h6M7 13.5h4" />
+              </svg>
+              <span>Audit Log</span>
+            </button>
+
+            <button
+              type="button"
+              className={`soc-nav-item ${navSection === 'telemetry' ? 'active' : ''}`}
+              onClick={() => {
+                setNavSection('telemetry');
+                setShowOcrDetails(true);
+              }}
+            >
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M2.5 11h3l2-5 3 8 2.5-5 1.5 2h3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>SRE Telemetry</span>
+            </button>
           </nav>
 
           <div className="soc-zero-pii-card">
-            <img src="/assets/logo-b.png" alt="" className="soc-sidebar-logo" />
+            <div className="soc-zero-shield" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none">
+                <path d="M12 2.5 4.5 5.6v5.7c0 4.9 3.2 9.4 7.5 10.7 4.3-1.3 7.5-5.8 7.5-10.7V5.6L12 2.5Z" fill="#f97316" />
+                <path d="m8.8 12.1 2.2 2.2 4.2-4.3" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
             <div>Zero-PII</div>
             <div>by Design</div>
           </div>
 
-          <svg className="soc-sidebar-wave" viewBox="0 0 210 96" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 18 Q95 45 210 64 L210 96 L0 96 Z" fill="#ea580c" />
-            <path d="M0 40 Q105 60 210 82 L210 96 L0 96 Z" fill="#fb923c" opacity="0.85" />
-            <path d="M0 68 Q90 62 190 96 L0 96 Z" fill="#fff7ed" />
-          </svg>
+          <img
+            src="/assets/sidebar-wave.jpg"
+            alt=""
+            aria-hidden="true"
+            className="soc-sidebar-wave-img"
+          />
         </aside>
 
         <main className="soc-main">
+          <img
+            src="/assets/bob-building.jpg"
+            alt=""
+            aria-hidden="true"
+            className="soc-main-building-bg"
+          />
           <div className="soc-title-kpi-row">
             <div className="soc-page-title">
               <div className="soc-title-icon">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#f97316" strokeWidth="2.2">
-                  <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10M9 8h6M9 16h6" />
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#f97316" strokeWidth="2">
+                  <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+                  <rect x="6.5" y="8" width="11" height="8" rx="1.5" />
+                  <path d="m7 9 5 3.5L17 9" />
                 </svg>
               </div>
               <div>
@@ -612,10 +681,14 @@ export default function ScannerConsole({ auth, onLogout }) {
                 />
                 <button
                   type="button"
-                  className="soc-btn-dark"
+                  className="soc-btn-dark soc-btn-icon"
                   disabled={loading}
                   onClick={() => imageInputRef.current?.click()}
                 >
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M6.5 14.5H5a3 3 0 0 1-.4-5.97A4.5 4.5 0 0 1 13.3 7a3.2 3.2 0 0 1 1.2 6.2" />
+                    <path d="M10 16v-6m0 0-2 2m2-2 2 2" />
+                  </svg>
                   {loading ? 'Scanning...' : 'Upload Image'}
                 </button>
               </div>
@@ -673,12 +746,19 @@ export default function ScannerConsole({ auth, onLogout }) {
               <div className="soc-ocr-actions">
                 <button
                   type="button"
-                  className="soc-btn-outline"
+                  className="soc-btn-outline soc-btn-icon"
                   onClick={() => setShowOcrDetails((s) => !s)}
                 >
+                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" />
+                    <circle cx="10" cy="10" r="2" />
+                  </svg>
                   {showOcrDetails ? 'Hide Details' : 'View Details'}
                 </button>
-                <button type="button" className="soc-btn-dark" onClick={handleDownloadOcrReport}>
+                <button type="button" className="soc-btn-dark soc-btn-icon" onClick={handleDownloadOcrReport}>
+                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M10 3v9m0 0-3-3m3 3 3-3M4 15.5h12" />
+                  </svg>
                   Download Report
                 </button>
               </div>
