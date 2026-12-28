@@ -10,7 +10,7 @@ import CompliancePanel from './CompliancePanel';
 function computeGraphPreview(selectedGraph, simulation, cutEdges, fallbackEmp) {
   if (!selectedGraph) {
     return {
-      root: fallbackEmp?._id || 'emp-demo',
+      root: fallbackEmp?._id || 'No Account',
       rootRisk: fallbackEmp?.risk ?? 0,
       edges: [],
       reachableRecords: 0,
@@ -119,7 +119,7 @@ export default function AdminConsole({
   const pctMed = +((medRiskCount / totalScanned) * 100).toFixed(1);
   const pctClean = +((cleanCount / totalScanned) * 100).toFixed(1);
 
-  const fallbackEmp = rows[0] || { _id: 'emp-demo', risk: 0 };
+  const fallbackEmp = rows[0] || { _id: 'No Account', risk: 0 };
   const graphView = computeGraphPreview(selectedGraph, simulation, cutEdges, fallbackEmp);
   const timelineItems = (selectedHistory?.history || []).slice(-7);
   const chartPoints =
@@ -312,7 +312,11 @@ export default function AdminConsole({
               <span>Users &amp; Access</span>
               {adminUsers.length > 0 && <span className="adm-nav-badge">{adminUsers.length}</span>}
             </button>
-            <button type="button" className="adm-nav-item" onClick={() => setTab('telemetry')}>
+            <button
+              type="button"
+              className={`adm-nav-item ${tab === 'security' ? 'active' : ''}`}
+              onClick={() => setTab('security')}
+            >
               <span>Security Settings</span>
             </button>
             <button type="button" className="adm-nav-item" onClick={() => setShowDocs((d) => !d)}>
@@ -769,10 +773,10 @@ export default function AdminConsole({
                 </div>
               </div>
 
-              {/* LIVE EMPLOYEE SCAN TABLE + CUSTOM EDGE FORM */}
+              {/* LIVE CUSTOMER & OPERATOR RISK INVENTORY + CUSTOM EDGE FORM */}
               <section className="soc-card soc-admin-panel" style={{ marginTop: 16 }}>
                 <div className="soc-results-head" style={{ marginBottom: 12 }}>
-                  <strong>Scanned Employees Inventory ({filteredRows.length})</strong>
+                  <strong>Customer &amp; Operator Risk Inventory ({filteredRows.length})</strong>
                   {selectedGraph && (
                     <span className="soc-issues-pill">Active Graph: {selectedGraph.root}</span>
                   )}
@@ -785,7 +789,7 @@ export default function AdminConsole({
                     <table>
                       <thead>
                         <tr>
-                          <th>Employee</th>
+                          <th>Account ID</th>
                           <th>Risk</th>
                           <th>Findings</th>
                           <th>Last scan</th>
@@ -886,16 +890,14 @@ export default function AdminConsole({
                   onRefresh={onRefresh}
                 />
               )}
-              {tab === 'telemetry' && (
-                <>
-                  <TelemetryPanel metrics={metrics} health={health} />
-                  <MfaPanel
-                    token={auth.token}
-                    initialEnabled={auth.mfaEnabled}
-                    onEnabled={onMfaEnabled}
-                    onPasswordRotated={onLogout}
-                  />
-                </>
+              {tab === 'telemetry' && <TelemetryPanel metrics={metrics} health={health} />}
+              {tab === 'security' && (
+                <MfaPanel
+                  token={auth.token}
+                  initialEnabled={auth.mfaEnabled}
+                  onEnabled={onMfaEnabled}
+                  onPasswordRotated={onLogout}
+                />
               )}
               {tab === 'agent' && <AgentPanel token={auth.token} employees={rows} />}
               {tab === 'users' && (

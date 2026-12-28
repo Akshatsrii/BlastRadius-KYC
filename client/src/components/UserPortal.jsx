@@ -101,7 +101,7 @@ function FindingIcon({ kind }) {
  * Authenticated Customer KYC Verification & Document Compliance Portal.
  * All actions persist in Neon Postgres / Redis and sync live to Admin Console.
  */
-export default function UserPortal({ auth, onLogout, onMfaEnabled }) {
+export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpdated }) {
   const [navSection, setNavSection] = useState('kyc');
   const [leftTab, setLeftTab] = useState('kyc'); // kyc | inspect | security
   const [profileData, setProfileData] = useState(null);
@@ -139,6 +139,8 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled }) {
 
   const imageInputRef = useRef(null);
   const textFileInputRef = useRef(null);
+  const onProfileUpdatedRef = useRef(onProfileUpdated);
+  onProfileUpdatedRef.current = onProfileUpdated;
 
   useEffect(() => {
     let active = true;
@@ -154,6 +156,7 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled }) {
       if (profRes?.data) {
         setProfileData(profRes.data);
         if (profRes.data.fullName) setFullName(profRes.data.fullName);
+        onProfileUpdatedRef.current?.(profRes.data);
         if (profRes.data.latestScan) {
           setScanOutput(profRes.data.latestScan);
         }
@@ -196,6 +199,7 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled }) {
         fullName: data.profile.fullName,
         profile: data.profile,
       }));
+      onProfileUpdated?.(data.profile);
       setAccountNumber('');
       setIfscCode('');
       setPanNumber('');
@@ -588,10 +592,22 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled }) {
                     <span className="soc-success-pill">AES-256-GCM</span>
                   </div>
                   <div className="user-vault-grid">
-                    <span>Bank A/C: <b>XXXXXX{savedProfile.accountLast4}</b></span>
-                    <span>IFSC: <b>{savedProfile.ifscMasked}</b></span>
-                    <span>PAN: <b>{savedProfile.panMasked}</b></span>
-                    <span>Aadhaar: <b>{savedProfile.aadhaarMasked}</b></span>
+                    <div className="user-vault-item">
+                      <span>Bank Account</span>
+                      <strong>XXXXXX{savedProfile.accountLast4}</strong>
+                    </div>
+                    <div className="user-vault-item">
+                      <span>IFSC Code</span>
+                      <strong>{savedProfile.ifscMasked}</strong>
+                    </div>
+                    <div className="user-vault-item">
+                      <span>PAN Record</span>
+                      <strong>{savedProfile.panMasked}</strong>
+                    </div>
+                    <div className="user-vault-item">
+                      <span>Aadhaar Vault</span>
+                      <strong>{savedProfile.aadhaarMasked}</strong>
+                    </div>
                   </div>
                 </div>
               )}

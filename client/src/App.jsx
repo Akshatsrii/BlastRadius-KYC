@@ -5,6 +5,7 @@ import AdminConsole from './components/AdminConsole';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // { token, role, username, fullName }
+  const [portalMode, setPortalMode] = useState('customer'); // 'customer' | 'admin'
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [regFullName, setRegFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
@@ -140,13 +141,14 @@ export default function App() {
       });
       setOtpPreview(null);
       setRegOtp('');
+      setLoginPass('');
       setAuth(data);
     });
   }
 
   function handleLogin(e) {
     e.preventDefault();
-    const payload = { username: loginUser.trim(), password: loginPass };
+    const payload = { username: loginUser.trim(), password: loginPass, portal: portalMode };
     if (mfaChallenge && loginOtp.trim()) payload.otp = loginOtp.trim();
     runAction(async () => {
       try {
@@ -160,6 +162,7 @@ export default function App() {
         }
         setMfaChallenge(false);
         setLoginOtp('');
+        setLoginPass('');
         setAuth(data);
       } catch (err) {
         if (err.data?.mfaRequired) setMfaChallenge(true);
@@ -443,7 +446,7 @@ export default function App() {
 
           <form
             className="login-card-panel"
-            onSubmit={authMode === 'register' ? handleRegister : handleLogin}
+            onSubmit={portalMode === 'customer' && authMode === 'register' ? handleRegister : handleLogin}
           >
             <div className="login-card-head">
               <img src="/assets/logo-b.png" alt="BlastRadius logo" className="login-card-logo" />
@@ -451,35 +454,46 @@ export default function App() {
                 BlastRadius <span className="text-orange">KYC</span>
               </h1>
               <p className="login-card-sub">
-                Pre-breach exposure, blast graph &amp; policy compliance console
+                {portalMode === 'admin'
+                  ? 'Security Officer Console • Privileged Governance Access'
+                  : 'Encrypted banking KYC verification & exposure protection'}
               </p>
-              <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === 'login'}
-                  className={authMode === 'login' ? 'active' : ''}
-                  onClick={() => {
-                    setAuthMode('login');
-                    setError('');
-                  }}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === 'register'}
-                  className={authMode === 'register' ? 'active' : ''}
-                  onClick={() => {
-                    setAuthMode('register');
-                    setMfaChallenge(false);
-                    setError('');
-                  }}
-                >
-                  Create Account
-                </button>
-              </div>
+              {portalMode === 'admin' ? (
+                <div className="auth-admin-banner" role="status">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true">
+                    <path d="M10 2 4 4.5v4.6c0 3.9 2.5 7.4 6 8.5 3.5-1.1 6-4.6 6-8.5V4.5L10 2Z" />
+                  </svg>
+                  Restricted Admin Portal
+                </div>
+              ) : (
+                <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === 'login'}
+                    className={authMode === 'login' ? 'active' : ''}
+                    onClick={() => {
+                      setAuthMode('login');
+                      setError('');
+                    }}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === 'register'}
+                    className={authMode === 'register' ? 'active' : ''}
+                    onClick={() => {
+                      setAuthMode('register');
+                      setMfaChallenge(false);
+                      setError('');
+                    }}
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
               <div className="login-shield-divider" aria-hidden="true">
                 <span className="login-divider-line" />
                 <span className="login-shield-chip">
@@ -492,7 +506,7 @@ export default function App() {
               </div>
             </div>
 
-            {authMode === 'register' && (
+            {portalMode === 'customer' && authMode === 'register' && (
               <>
                 <div className="login-field">
                   <label htmlFor="reg-fullname" className="login-field-label">
@@ -653,50 +667,41 @@ export default function App() {
                 <line x1="15" y1="12" x2="3" y2="12" />
               </svg>
               {loading
-                ? authMode === 'register'
+                ? portalMode === 'customer' && authMode === 'register'
                   ? 'Creating Account...'
                   : 'Signing in...'
-                : authMode === 'register'
-                  ? 'Create Customer Account'
-                  : 'Sign in to Console'}
+                : portalMode === 'admin'
+                  ? 'Sign in to Admin Console'
+                  : authMode === 'register'
+                    ? 'Create Customer Account'
+                    : 'Sign in to KYC Portal'}
             </button>
 
-            {authMode === 'login' && (
-              <div className="login-demo-section">
-                <span className="login-demo-label">Quick Demo Fill:</span>
-                <div className="login-demo-row">
-                  <button
-                    type="button"
-                    className="login-demo-btn"
-                    onClick={() => {
-                      setLoginUser('admin1');
-                      setLoginPass('MyLongPass456');
-                      setMfaChallenge(false);
-                    }}
-                  >
-                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-                      <path d="M10 2 4 4.5v4.6c0 3.9 2.5 7.4 6 8.5 3.5-1.1 6-4.6 6-8.5V4.5L10 2Z" fill="#0f172a" />
-                      <path d="m7.7 9.8 1.6 1.6 3.1-3.2" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    Admin (admin1)
-                  </button>
-                  <button
-                    type="button"
-                    className="login-demo-btn"
-                    onClick={() => {
-                      setLoginUser('scanner1');
-                      setLoginPass('MyLongPass123');
-                      setMfaChallenge(false);
-                    }}
-                  >
-                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                      <path d="M3.5 7V4.5A1 1 0 0 1 4.5 3.5H7M13 3.5h2.5a1 1 0 0 1 1 1V7M16.5 13v2.5a1 1 0 0 1-1 1H13M7 16.5H4.5a1 1 0 0 1-1-1V13M6.5 10h7" />
-                    </svg>
-                    Customer Demo (scanner1)
-                  </button>
-                </div>
-              </div>
-            )}
+            <div className="login-security-note">
+              <span className="login-security-caption">
+                {portalMode === 'admin'
+                  ? 'Admin accounts are provisioned strictly by the operator via CLI/DB — public admin signup is disabled.'
+                  : 'New accounts are registered strictly as verified Customers with AES-256-GCM KYC isolation.'}
+              </span>
+              <button
+                type="button"
+                className="admin-switch-btn"
+                onClick={() => {
+                  const nextPortal = portalMode === 'admin' ? 'customer' : 'admin';
+                  setPortalMode(nextPortal);
+                  setAuthMode('login');
+                  setMfaChallenge(false);
+                  setLoginOtp('');
+                  setLoginUser('');
+                  setLoginPass('');
+                  setError('');
+                }}
+              >
+                {portalMode === 'admin'
+                  ? '← Return to Customer Sign In & Signup'
+                  : 'Security Officer? Open Admin Portal →'}
+              </button>
+            </div>
 
             {error && <p className="error" role="alert">{error}</p>}
 
@@ -726,6 +731,7 @@ export default function App() {
       <UserPortal
         auth={auth}
         onLogout={handleLogout}
+        onMfaEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
         onProfileUpdated={(profile) =>
           setAuth((prev) => ({
             ...prev,

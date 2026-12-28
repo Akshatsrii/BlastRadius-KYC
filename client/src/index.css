@@ -2057,46 +2057,52 @@ textarea:focus-visible {
   box-shadow: 0 10px 22px rgba(249, 115, 22, 0.28);
 }
 
-.login-demo-section {
+.login-security-note {
   display: grid;
   gap: 8px;
   margin-top: 2px;
-}
-
-.login-demo-label {
   text-align: center;
-  font-size: 0.78rem;
-  color: #475569;
-  font-weight: 600;
 }
 
-.login-demo-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.login-security-caption {
+  font-size: 0.76rem;
+  color: #64748b;
+  line-height: 1.4;
 }
 
-.login-card-panel .login-demo-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 10px;
+.login-card-panel .admin-switch-btn {
+  width: 100%;
+  height: 36px;
   border-radius: 10px;
-  background: #ffffff;
+  background: #f8fafc;
   color: #0f172a;
-  border: 1px solid #fed7aa;
-  font-size: 0.82rem;
-  font-weight: 600;
+  border: 1px solid #cbd5e1;
+  font-size: 0.8rem;
+  font-weight: 700;
   box-shadow: none;
+  cursor: pointer;
+  transition: all 0.16s ease;
 }
 
-.login-card-panel .login-demo-btn:hover:not(:disabled) {
+.login-card-panel .admin-switch-btn:hover:not(:disabled) {
   background: #fff7ed;
   border-color: #f97316;
-  box-shadow: 0 3px 10px rgba(249, 115, 22, 0.12);
-  filter: none;
+  color: #c2410c;
+}
+
+.auth-admin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .login-card-footer {

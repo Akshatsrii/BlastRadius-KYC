@@ -259,11 +259,33 @@ test('OTP registration, encrypted KYC profile verification, user-locked scan, an
     });
     assert.strictEqual(scanRes.status, 200);
 
-    // 5. Customer cannot access /admin/users
+    // 5. Customer cannot access /admin/users or log in via Admin portal
     const denied = await fetch(`${base}/admin/users`, {
       headers: { Authorization: `Bearer ${regData.token}` },
     });
     assert.strictEqual(denied.status, 403);
+
+    const wrongPortalCustomer = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'priya.nair',
+        password: 'CustomerPass!2026',
+        portal: 'admin',
+      }),
+    });
+    assert.strictEqual(wrongPortalCustomer.status, 403);
+
+    const wrongPortalAdmin = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'admin1',
+        password: 'AdminStrongPass!99',
+        portal: 'customer',
+      }),
+    });
+    assert.strictEqual(wrongPortalAdmin.status, 403);
 
     // 6. Admin sees Priya Nair online, KYC-verified, masked vault values, and server-bound scan risk
     const adminLogin = await fetch(`${base}/login`, {

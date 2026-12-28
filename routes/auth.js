@@ -152,7 +152,7 @@ function createAuthRouter({
 
   router.post('/login', loginLimit, async (req, res) => {
     try {
-      const { username, password, otp } = req.body || {};
+      const { username, password, otp, portal } = req.body || {};
       if (typeof username !== 'string' || typeof password !== 'string') {
         return res.status(400).json({ error: 'Username and password are required' });
       }
@@ -178,6 +178,13 @@ function createAuthRouter({
             : { failedLogins: nextFails };
         await User.updateOne({ username: user.username }, update);
         return res.status(401).json({ error: 'Invalid credentials' });
+      }
+
+      if (portal === 'admin' && user.role !== 'admin') {
+        return res.status(403).json({ error: 'Access denied: Security Administrator role is required' });
+      }
+      if (portal === 'customer' && user.role === 'admin') {
+        return res.status(403).json({ error: 'Administrator accounts must sign in through the Security Admin Portal' });
       }
 
       if (user.mfaEnabled) {

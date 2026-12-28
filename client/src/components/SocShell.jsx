@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 /**
  * Shared SOC shell (header wave, dark sidebar, architectural backdrop).
- * Used by Scanner console so visual branding stays unified across all screens.
+ * Used by Customer KYC Portal so visual branding stays unified across all screens.
  */
 export default function SocShell({ auth, navItems, activeNav, onLogout, liveLabel = 'Live', children }) {
   const [menuOpen, setMenuOpen] = useState(false);
