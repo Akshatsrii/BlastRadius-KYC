@@ -144,4 +144,58 @@ test('Banking API Gateway orchestrates 3 zero-trust microservices and trips circ
   }
   const healthRes = await (await fetch(`${gwBase}/health`)).json();
   assert.strictEqual(healthRes.circuits.aiRag.state, 'OPEN');
+
+  const apiHealth = await (await fetch(`${gwBase}/api/health`)).json();
+  assert.strictEqual(apiHealth.service, 'gateway');
+});
+
+test('Gateway resolves runtime Vercel service binding URLs from process.env and /api prefix', async (t) => {
+  const auditSrv = createAuditServiceApp({ auditKey, serviceSecret }).listen(0);
+  const scanSrv = createScannerServiceApp({ serviceSecret, vaultKey }).listen(0);
+  const aiSrv = createAiRagServiceApp({ serviceSecret }).listen(0);
+  t.after(() => {
+    auditSrv.close();
+    scanSrv.close();
+    aiSrv.close();
+  });
+
+  t.mock.method(Scan, 'create', async () => {});
+  t.mock.method(Scan, 'aggregate', async () => []);
+  t.mock.method(Task, 'updateMany', async () => ({}));
+  t.mock.method(Task, 'bulkWrite', async () => ({}));
+  t.mock.method(VaultToken, 'bulkWrite', async () => ({}));
+  t.mock.method(Audit, 'findOne', () => ({ sort: async () => null }));
+  t.mock.method(Audit, 'create', async () => {});
+
+  const prevScanner = process.env.SCANNER_SVC_URL;
+  const prevAi = process.env.AI_RAG_SVC_URL;
+  const prevAudit = process.env.AUDIT_SVC_URL;
+  t.after(() => {
+    if (prevScanner === undefined) delete process.env.SCANNER_SVC_URL;
+    else process.env.SCANNER_SVC_URL = prevScanner;
+    if (prevAi === undefined) delete process.env.AI_RAG_SVC_URL;
+    else process.env.AI_RAG_SVC_URL = prevAi;
+    if (prevAudit === undefined) delete process.env.AUDIT_SVC_URL;
+    else process.env.AUDIT_SVC_URL = prevAudit;
+  });
+
+  const gwApp = createGatewayApp({ secret, serviceSecret, vaultKey, redisUrl: '' });
+  const gwSrv = gwApp.listen(0);
+  t.after(async () => {
+    await gwApp.locals.closeStores();
+    gwSrv.close();
+  });
+
+  process.env.SCANNER_SVC_URL = `http://127.0.0.1:${scanSrv.address().port}/`;
+  process.env.AI_RAG_SVC_URL = `http://127.0.0.1:${aiSrv.address().port}/`;
+  process.env.AUDIT_SVC_URL = `http://127.0.0.1:${auditSrv.address().port}/`;
+
+  const userToken = jwt.sign({ username: 'vercel-user', role: 'user' }, secret);
+  const scanRes = await fetch(`http://127.0.0.1:${gwSrv.address().port}/api/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ employeeId: 'spoofed-id', mails: ['PAN ABCDE1234F'] }),
+  });
+  assert.strictEqual(scanRes.status, 200);
+  assert.strictEqual((await scanRes.json()).risk, 7);
 });

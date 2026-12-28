@@ -1,5 +1,14 @@
+const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '');
+
+export function apiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  if (cleanPath === API_BASE || cleanPath.startsWith(`${API_BASE}/`)) return cleanPath;
+  return `${API_BASE}${cleanPath}`;
+}
+
 export async function apiRequest(path, token, options = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...options,
     headers: {
       'Content-Type': 'application/json',

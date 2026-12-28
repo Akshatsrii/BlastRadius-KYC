@@ -74,6 +74,11 @@ module.exports = function createApp(
   const scanLimiter = createScanLimiter();
 
   app.use(express.json({ limit: '4mb' }));
+  app.use((req, _res, next) => {
+    if (req.url === '/api') req.url = '/';
+    else if (req.url.startsWith('/api/')) req.url = req.url.slice(4);
+    next();
+  });
   app.use(securityAndTelemetry(metrics));
   app.use(guardJsonAndPrototype());
 

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "gateway": {
+      "root": "microservices/gateway",
+      "framework": "express",
+      "entrypoint": "index.js",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "scanner",
+          "format": "url",
+          "env": "SCANNER_SVC_URL"
+        },
+        {
+          "type": "service",
+          "service": "ai_rag",
+          "format": "url",
+          "env": "AI_RAG_SVC_URL"
+        },
+        {
+          "type": "service",
+          "service": "audit",
+          "format": "url",
+          "env": "AUDIT_SVC_URL"
+        }
+      ]
+    },
+    "scanner": {
+      "root": "microservices/scanner-svc",
+      "framework": "express",
+      "entrypoint": "index.js"
+    },
+    "ai_rag": {
+      "root": "microservices/ai-rag-svc",
+      "framework": "express",
+      "entrypoint": "index.js"
+    },
+    "audit": {
+      "root": "microservices/audit-svc",
+      "framework": "express",
+      "entrypoint": "index.js"
+    },
+    "client": {
+      "root": "client",
+      "framework": "vite"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "gateway"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    }
+  ]
+}

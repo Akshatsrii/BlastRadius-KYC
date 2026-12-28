@@ -41,10 +41,10 @@ function createScannerServiceApp({
   const Task = models.Task || DefaultTask;
   const effectiveVault = vaultModel || models.VaultToken || DefaultVaultToken;
   if (!serviceSecret || serviceSecret.length < 32) {
-    throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
+    throw new Error('SERVICE_HMAC_SECRET must be at least 32 characters');
   }
   if (!vaultKey || vaultKey.length < 32) {
-    throw new Error('VAULT_KEY kam se kam 32 chars');
+    throw new Error('VAULT_KEY must be at least 32 characters');
   }
 
   const app = express();
@@ -311,28 +311,53 @@ function createScannerServiceApp({
   return app;
 }
 
-if (require.main === module) {
-  const PORT = Number(process.env.SCANNER_SVC_PORT) || 3001;
-  const HOST = process.env.HOST || '127.0.0.1';
-  const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
-  const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-  const vaultKey = process.env.VAULT_KEY || process.env.JWT_SECRET;
-
-  (async () => {
-    let models = {};
-    if (process.env.DATABASE_URL) {
-      const pool = createPgPool(process.env.DATABASE_URL);
-      await pool.query('SELECT 1');
-      models = createPgModels(pool);
-    } else {
-      await mongoose.connect(MONGO_URI);
-    }
-    const app = createScannerServiceApp({ serviceSecret, vaultKey, models });
-    app.listen(PORT, HOST, () => console.log(`scanner-svc ready on ${HOST}:${PORT}`));
-  })().catch((err) => {
-    console.error('scanner-svc DB failed:', err.message);
-    process.exit(1);
-  });
+let scannerAppPromise = null;
+async function initScannerService() {
+  if (!scannerAppPromise) {
+    scannerAppPromise = (async () => {
+      let models = {};
+      if (process.env.DATABASE_URL) {
+        const pool = createPgPool(process.env.DATABASE_URL);
+        await pool.query('SELECT 1');
+        models = createPgModels(pool);
+      } else if (mongoose.connection.readyState === 0) {
+        const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
+        await mongoose.connect(MONGO_URI);
+      }
+      const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
+      const vaultKey = process.env.VAULT_KEY || process.env.JWT_SECRET;
+      return createScannerServiceApp({ serviceSecret, vaultKey, models });
+    })().catch((err) => {
+      scannerAppPromise = null;
+      throw err;
+    });
+  }
+  return scannerAppPromise;
 }
 
-module.exports = { createScannerServiceApp };
+const vercelScannerApp = express();
+vercelScannerApp.use(async (req, res, next) => {
+  try {
+    const inner = await initScannerService();
+    return inner(req, res, next);
+  } catch (err) {
+    console.error('scanner-svc init failed:', err.message);
+    return res.status(500).json({ error: 'Scanner service initialization failed' });
+  }
+});
+
+if (require.main === module && !process.env.VERCEL) {
+  const PORT = Number(process.env.SCANNER_SVC_PORT || process.env.PORT) || 3001;
+  const HOST = process.env.HOST || '127.0.0.1';
+  initScannerService()
+    .then(() => {
+      vercelScannerApp.listen(PORT, HOST, () => console.log(`scanner-svc ready on ${HOST}:${PORT}`));
+    })
+    .catch((err) => {
+      console.error('scanner-svc DB failed:', err.message);
+      process.exit(1);
+    });
+}
+
+vercelScannerApp.createScannerServiceApp = createScannerServiceApp;
+module.exports = vercelScannerApp;

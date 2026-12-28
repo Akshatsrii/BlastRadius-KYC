@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { apiUrl } from '../api';
 
 export default function AuditPanel({ token, auditVerify, auditProof, auditLogs, auditAlerts, loading, onRefresh }) {
   const [copiedRoot, setCopiedRoot] = useState(false);
 
   async function handleExportCsv() {
-    const res = await fetch('/audit/export?format=csv', {
+    const res = await fetch(apiUrl('/audit/export?format=csv'), {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return;

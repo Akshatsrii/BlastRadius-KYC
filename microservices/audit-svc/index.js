@@ -15,8 +15,10 @@ function csvEscape(val) {
 
 function createAuditServiceApp({ auditKey, serviceSecret, models = {} } = {}) {
   const Audit = models.Audit || DefaultAudit;
-  if (!auditKey || auditKey.length < 32) throw new Error('AUDIT_KEY kam se kam 32 chars');
-  if (!serviceSecret || serviceSecret.length < 32) throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
+  if (!auditKey || auditKey.length < 32) throw new Error('AUDIT_KEY must be at least 32 characters');
+  if (!serviceSecret || serviceSecret.length < 32) {
+    throw new Error('SERVICE_HMAC_SECRET must be at least 32 characters');
+  }
 
   const app = express();
   app.use(
@@ -132,27 +134,52 @@ function createAuditServiceApp({ auditKey, serviceSecret, models = {} } = {}) {
   return app;
 }
 
-if (require.main === module) {
-  const PORT = Number(process.env.AUDIT_SVC_PORT) || 3003;
-  const HOST = process.env.HOST || '127.0.0.1';
-  const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
-  const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-
-  (async () => {
-    let models = {};
-    if (process.env.DATABASE_URL) {
-      const pool = createPgPool(process.env.DATABASE_URL);
-      await pool.query('SELECT 1');
-      models = createPgModels(pool);
-    } else {
-      await mongoose.connect(MONGO_URI);
-    }
-    const app = createAuditServiceApp({ auditKey: process.env.AUDIT_KEY, serviceSecret, models });
-    app.listen(PORT, HOST, () => console.log(`audit-svc ready on ${HOST}:${PORT}`));
-  })().catch((err) => {
-    console.error('audit-svc DB failed:', err.message);
-    process.exit(1);
-  });
+let auditAppPromise = null;
+async function initAuditService() {
+  if (!auditAppPromise) {
+    auditAppPromise = (async () => {
+      let models = {};
+      if (process.env.DATABASE_URL) {
+        const pool = createPgPool(process.env.DATABASE_URL);
+        await pool.query('SELECT 1');
+        models = createPgModels(pool);
+      } else if (mongoose.connection.readyState === 0) {
+        const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
+        await mongoose.connect(MONGO_URI);
+      }
+      const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
+      return createAuditServiceApp({ auditKey: process.env.AUDIT_KEY, serviceSecret, models });
+    })().catch((err) => {
+      auditAppPromise = null;
+      throw err;
+    });
+  }
+  return auditAppPromise;
 }
 
-module.exports = { createAuditServiceApp };
+const vercelAuditApp = express();
+vercelAuditApp.use(async (req, res, next) => {
+  try {
+    const inner = await initAuditService();
+    return inner(req, res, next);
+  } catch (err) {
+    console.error('audit-svc init failed:', err.message);
+    return res.status(500).json({ error: 'Audit service initialization failed' });
+  }
+});
+
+if (require.main === module && !process.env.VERCEL) {
+  const PORT = Number(process.env.AUDIT_SVC_PORT || process.env.PORT) || 3003;
+  const HOST = process.env.HOST || '127.0.0.1';
+  initAuditService()
+    .then(() => {
+      vercelAuditApp.listen(PORT, HOST, () => console.log(`audit-svc ready on ${HOST}:${PORT}`));
+    })
+    .catch((err) => {
+      console.error('audit-svc DB failed:', err.message);
+      process.exit(1);
+    });
+}
+
+vercelAuditApp.createAuditServiceApp = createAuditServiceApp;
+module.exports = vercelAuditApp;

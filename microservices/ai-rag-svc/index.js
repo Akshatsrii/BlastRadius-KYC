@@ -28,7 +28,7 @@ function createAiRagServiceApp({
   const Task = models.Task || DefaultTask;
   const AccessEdge = models.AccessEdge || DefaultAccessEdge;
   if (!serviceSecret || serviceSecret.length < 32) {
-    throw new Error('SERVICE_HMAC_SECRET kam se kam 32 chars');
+    throw new Error('SERVICE_HMAC_SECRET must be at least 32 characters');
   }
 
   const app = express();
@@ -179,27 +179,52 @@ function createAiRagServiceApp({
   return app;
 }
 
-if (require.main === module) {
-  const PORT = Number(process.env.AI_RAG_SVC_PORT) || 3002;
-  const HOST = process.env.HOST || '127.0.0.1';
-  const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
-  const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
-
-  (async () => {
-    let models = {};
-    if (process.env.DATABASE_URL) {
-      const pool = createPgPool(process.env.DATABASE_URL);
-      await pool.query('SELECT 1');
-      models = createPgModels(pool);
-    } else {
-      await mongoose.connect(MONGO_URI);
-    }
-    const app = createAiRagServiceApp({ serviceSecret, models });
-    app.listen(PORT, HOST, () => console.log(`ai-rag-svc ready on ${HOST}:${PORT}`));
-  })().catch((err) => {
-    console.error('ai-rag-svc DB failed:', err.message);
-    process.exit(1);
-  });
+let aiRagAppPromise = null;
+async function initAiRagService() {
+  if (!aiRagAppPromise) {
+    aiRagAppPromise = (async () => {
+      let models = {};
+      if (process.env.DATABASE_URL) {
+        const pool = createPgPool(process.env.DATABASE_URL);
+        await pool.query('SELECT 1');
+        models = createPgModels(pool);
+      } else if (mongoose.connection.readyState === 0) {
+        const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/blastradius';
+        await mongoose.connect(MONGO_URI);
+      }
+      const serviceSecret = process.env.SERVICE_HMAC_SECRET || process.env.AUDIT_KEY;
+      return createAiRagServiceApp({ serviceSecret, models });
+    })().catch((err) => {
+      aiRagAppPromise = null;
+      throw err;
+    });
+  }
+  return aiRagAppPromise;
 }
 
-module.exports = { createAiRagServiceApp };
+const vercelAiRagApp = express();
+vercelAiRagApp.use(async (req, res, next) => {
+  try {
+    const inner = await initAiRagService();
+    return inner(req, res, next);
+  } catch (err) {
+    console.error('ai-rag-svc init failed:', err.message);
+    return res.status(500).json({ error: 'AI RAG service initialization failed' });
+  }
+});
+
+if (require.main === module && !process.env.VERCEL) {
+  const PORT = Number(process.env.AI_RAG_SVC_PORT || process.env.PORT) || 3002;
+  const HOST = process.env.HOST || '127.0.0.1';
+  initAiRagService()
+    .then(() => {
+      vercelAiRagApp.listen(PORT, HOST, () => console.log(`ai-rag-svc ready on ${HOST}:${PORT}`));
+    })
+    .catch((err) => {
+      console.error('ai-rag-svc DB failed:', err.message);
+      process.exit(1);
+    });
+}
+
+vercelAiRagApp.createAiRagServiceApp = createAiRagServiceApp;
+module.exports = vercelAiRagApp;

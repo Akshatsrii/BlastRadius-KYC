@@ -1,4 +1,6 @@
 // Use: node ocr.js <image>  OR  require('./ocr').scanImageBuffer(buffer)
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { createWorker } = require('tesseract.js');
 const sharp = require('sharp');
@@ -9,7 +11,8 @@ let ocrQueue = Promise.resolve();
 
 async function getWorker() {
   if (!workerPromise) {
-    workerPromise = createWorker('eng', 1, { cachePath: path.join(__dirname) }).catch((err) => {
+    const cachePath = fs.existsSync(path.join(__dirname, 'eng.traineddata')) ? __dirname : os.tmpdir();
+    workerPromise = createWorker('eng', 1, { cachePath }).catch((err) => {
       workerPromise = null;
       throw err;
     });
