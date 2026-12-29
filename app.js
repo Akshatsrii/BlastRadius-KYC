@@ -17,10 +17,12 @@ const {
 const { createRoleGuard } = require('./middleware/auth');
 const { createScanService } = require('./services/scanService');
 const { createOtpService } = require('./services/otpService');
+const { createDigilockerService } = require('./services/digilockerService');
 const { createAuthRouter } = require('./routes/auth');
 const { createScanRouter } = require('./routes/scan');
 const { createRiskRouter } = require('./routes/risk');
 const { createProfileRouter } = require('./routes/profile');
+const { createDigilockerRouter } = require('./routes/digilocker');
 const { createTasksRouter } = require('./routes/tasks');
 const { createRagRouter } = require('./routes/rag');
 const { createAuditRouter } = require('./routes/audit');
@@ -66,6 +68,7 @@ module.exports = function createApp(
   const { riskCache, revokedTokens, otpStore, presenceStore, close: closeRedis } = createRedisBackedStores({ redisUrl });
   const vaultKey = process.env.VAULT_KEY || secret;
   const otpService = createOtpService({ otpStore, secret: vaultKey });
+  const digilockerService = createDigilockerService({ otpStore, secret: vaultKey });
   const scanQueue = new JobQueue({ concurrency: 2, maxQueueSize: 50 });
   const metrics = new MetricsCollector({ windowSize: 1000 });
   const allow = createRoleGuard(secret, revokedTokens);
@@ -127,6 +130,18 @@ module.exports = function createApp(
     createAuthRouter({ User, UserProfile, secret, allow, revokedTokens, otpService, presenceStore, riskCache, vaultKey })
   );
   app.use(createProfileRouter({ allow, User, UserProfile, Scan, VaultToken, riskCache, presenceStore, vaultKey }));
+  app.use(
+    createDigilockerRouter({
+      allow,
+      digilockerService,
+      User,
+      UserProfile,
+      VaultToken,
+      riskCache,
+      presenceStore,
+      vaultKey,
+    })
+  );
   app.use(createScanRouter({ allow, scan, scanImage, scanQueue, scanService, scanLimiter, expensiveLimiter, presenceStore }));
   app.use(createRiskRouter({ allow, User, UserProfile, Scan, AccessEdge, Task, Audit, auditKey, verify, riskCache, presenceStore }));
   app.use(createTasksRouter({ allow, Task, rag, draft, expensiveLimiter }));

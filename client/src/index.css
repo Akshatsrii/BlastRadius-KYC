@@ -3029,3 +3029,97 @@ textarea:focus-visible {
   color: #b45309;
   background: #fef3c7;
 }
+
+.adm-kyc-pill.flagged {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.kyc-progress-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.kyc-step-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.kyc-step-pill.done {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.digi-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.digi-hero-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff7ed 0%, #f8fafc 100%);
+  border: 1px solid #fed7aa;
+}
+
+.digi-mode-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  background: #0f172a;
+  color: #fff;
+}
+
+.digi-consent-box {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+}
+
+.digi-doc-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.digi-doc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+}
+
+.digi-doc-row small {
+  display: block;
+  color: #64748b;
+  font-size: 0.74rem;
+}
+
+.ifsc-resolved-note {
+  color: #047857;
+  font-weight: 700;
+  font-size: 0.75rem;
+}

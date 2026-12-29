@@ -11,8 +11,10 @@ const {
 } = require('../../middleware/security');
 const { createRedisBackedStores } = require('../../redisStore');
 const { createOtpService } = require('../../services/otpService');
+const { createDigilockerService } = require('../../services/digilockerService');
 const { createAuthRouter } = require('../../routes/auth');
 const { createProfileRouter } = require('../../routes/profile');
+const { createDigilockerRouter } = require('../../routes/digilocker');
 const { signServiceRequest } = require('../../packages/shared/serviceAuth');
 const { CircuitBreaker } = require('../../packages/shared/circuitBreaker');
 const DefaultUser = require('../../models/User');
@@ -55,6 +57,7 @@ function createGatewayApp({
     redisUrl,
   });
   const otpService = createOtpService({ otpStore, secret: effectiveVaultKey });
+  const digilockerService = createDigilockerService({ otpStore, secret: effectiveVaultKey });
   const metrics = new MetricsCollector({ windowSize: 1000 });
   const allow = createRoleGuard(secret, revokedTokens);
   const expensiveLimiter = createExpensiveLimiter();
@@ -195,6 +198,19 @@ function createGatewayApp({
     })
   );
 
+  app.use(
+    createDigilockerRouter({
+      allow,
+      digilockerService,
+      User,
+      UserProfile,
+      VaultToken,
+      riskCache,
+      presenceStore,
+      vaultKey: effectiveVaultKey,
+    })
+  );
+
   app.get('/admin/users', allow('admin'), async (_req, res) => {
     try {
       const onlineSet = await presenceStore.listOnline();
@@ -235,6 +251,14 @@ function createGatewayApp({
             createdAt: u.createdAt || null,
             kycStatus: p?.kycStatus || 'pending',
             accountVerified: Boolean(p?.accountVerified),
+            bankingVerified: Boolean(p?.bankingVerified),
+            bankName: p?.bankName || null,
+            branchName: p?.branchName || null,
+            pennyDropRef: p?.pennyDropRef || null,
+            nameMatchScore: p?.nameMatchScore ?? null,
+            digilockerVerified: Boolean(p?.digilockerVerified),
+            digilockerName: p?.digilockerName || null,
+            digilockerDocs: Array.isArray(p?.digilockerDocs) ? p.digilockerDocs : [],
             accountLast4: p?.accountLast4 || null,
             ifscMasked: p?.ifscMasked || null,
             panMasked: p?.panMasked || null,

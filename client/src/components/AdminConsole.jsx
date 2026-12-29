@@ -168,6 +168,7 @@ export default function AdminConsole({
       u.username?.toLowerCase().includes(q) ||
       u.fullName?.toLowerCase().includes(q) ||
       u.email?.toLowerCase().includes(q) ||
+      u.bankName?.toLowerCase().includes(q) ||
       u.kycStatus?.toLowerCase().includes(q)
     );
   });
@@ -926,10 +927,11 @@ export default function AdminConsole({
                       <table>
                         <thead>
                           <tr>
-                            <th>User / Full Name</th>
+                            <th>Customer / Full Name</th>
                             <th>Live Status</th>
+                            <th>DigiLocker e-KYC</th>
+                            <th>Banking &amp; Penny-Drop (Masked)</th>
                             <th>KYC Status</th>
-                            <th>Verified Bank &amp; ID Vault (Masked)</th>
                             <th>Risk</th>
                             <th>Last Activity</th>
                             <th>Actions</th>
@@ -956,25 +958,56 @@ export default function AdminConsole({
                                   </div>
                                 )}
                               </td>
-                              <td>
-                                <span className={`adm-kyc-pill ${u.kycStatus === 'verified' ? 'verified' : 'pending'}`}>
-                                  {u.kycStatus === 'verified' ? 'KYC Verified' : 'Pending KYC'}
-                                </span>
+                              <td style={{ fontSize: '0.78rem' }}>
+                                {u.digilockerVerified ? (
+                                  <>
+                                    <span className="adm-kyc-pill verified">DigiLocker Verified</span>
+                                    <div className="soc-muted" style={{ marginTop: 4 }}>
+                                      {u.digilockerName} &bull; {(u.digilockerDocs || []).length} e-docs
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="adm-kyc-pill pending">DigiLocker Pending</span>
+                                )}
                               </td>
                               <td style={{ fontSize: '0.8rem' }}>
-                                {u.accountVerified ? (
+                                {u.accountVerified || u.bankingVerified ? (
                                   <>
                                     <div>
-                                      <b>Bank:</b> {u.ifscMasked || '—'} / {u.accountLast4 || '—'}
+                                      <b>{u.bankName || 'Bank'}:</b> {u.ifscMasked || '—'} / ••••{u.accountLast4 || '—'}
                                     </div>
                                     <div>
                                       <b>PAN:</b> {u.panMasked || '—'} &bull; <b>Aadhaar:</b> {u.aadhaarMasked || '—'}
                                     </div>
-                                    {u.phoneMasked && <div><b>Mobile:</b> {u.phoneMasked}</div>}
+                                    {u.pennyDropRef && (
+                                      <div className="soc-muted">
+                                        {u.pennyDropRef}
+                                        {u.nameMatchScore != null && ` • Match ${u.nameMatchScore}%`}
+                                      </div>
+                                    )}
                                   </>
                                 ) : (
-                                  <span className="soc-muted">Not submitted yet</span>
+                                  <span className="soc-muted">Not verified yet</span>
                                 )}
+                              </td>
+                              <td>
+                                <span
+                                  className={`adm-kyc-pill ${
+                                    u.kycStatus === 'verified'
+                                      ? 'verified'
+                                      : u.kycStatus === 'flagged'
+                                        ? 'flagged'
+                                        : 'pending'
+                                  }`}
+                                >
+                                  {u.kycStatus === 'verified'
+                                    ? 'KYC Verified'
+                                    : u.kycStatus === 'flagged'
+                                      ? 'Name Mismatch'
+                                      : u.kycStatus === 'partial'
+                                        ? 'Partial KYC'
+                                        : 'Pending KYC'}
+                                </span>
                               </td>
                               <td>
                                 <span className={`badge ${(u.risk || 0) >= 15 ? 'high' : (u.risk || 0) > 0 ? 'med' : 'clean'}`}>

@@ -1,10 +1,13 @@
 const express = require('express');
 const { validAadhaar } = require('../scanner');
 const { encryptField, blindIndex } = require('../security/cryptoVault');
+const {
+  resolveIfscDetails,
+  verifyBankAccount,
+  classifyPanEntity,
+} = require('../services/bankVerification');
 
 const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/;
-const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-const ACCOUNT_RE = /^\d{9,18}$/;
 const PHONE_RE = /^[6-9]\d{9}$/;
 
 function createProfileRouter({
@@ -18,6 +21,17 @@ function createProfileRouter({
   vaultKey,
 }) {
   const router = express.Router();
+
+  router.get('/banking/ifsc/:code', allow('user', 'scanner', 'admin'), async (req, res) => {
+    try {
+      const info = await resolveIfscDetails(req.params.code);
+      if (!info.ok) return res.status(400).json({ error: info.error });
+      return res.json(info);
+    } catch (err) {
+      console.error('IFSC lookup error:', err.message);
+      return res.status(500).json({ error: 'Failed to resolve IFSC details' });
+    }
+  });
 
   router.get('/profile/me', allow('user', 'scanner', 'admin'), async (req, res) => {
     try {
@@ -42,10 +56,19 @@ function createProfileRouter({
           ? {
               accountLast4: profile.accountLast4,
               ifscMasked: profile.ifscMasked,
+              bankName: profile.bankName || null,
+              branchName: profile.branchName || null,
+              bankingVerified: Boolean(profile.bankingVerified),
+              pennyDropRef: profile.pennyDropRef || null,
+              nameMatchScore: profile.nameMatchScore ?? null,
               panMasked: profile.panMasked,
               aadhaarMasked: profile.aadhaarMasked,
               phoneMasked: profile.phoneMasked,
               accountVerified: Boolean(profile.accountVerified),
+              digilockerVerified: Boolean(profile.digilockerVerified),
+              digilockerName: profile.digilockerName || null,
+              digilockerDocs: Array.isArray(profile.digilockerDocs) ? profile.digilockerDocs : [],
+              digilockerVerifiedAt: profile.digilockerVerifiedAt || null,
               kycStatus: profile.kycStatus,
               updatedAt: profile.updatedAt,
             }
@@ -61,7 +84,9 @@ function createProfileRouter({
   router.post('/profile/verify', allow('user', 'scanner', 'admin'), async (req, res) => {
     try {
       const body = req.body || {};
-      const fullName = String(body.fullName || '').trim();
+      const existing = UserProfile ? await UserProfile.findOne({ username: req.user.username }) : null;
+
+      const fullName = String(body.fullName || existing?.digilockerName || existing?.fullName || '').trim();
       const accountNumber = String(body.accountNumber || '').replace(/[\s-]/g, '');
       const ifscCode = String(body.ifscCode || '').replace(/\s/g, '').toUpperCase();
       const panNumber = String(body.panNumber || '').replace(/[\s-]/g, '').toUpperCase();
@@ -71,41 +96,53 @@ function createProfileRouter({
       if (fullName.length < 2 || fullName.length > 80) {
         return res.status(400).json({ error: 'Full name must be between 2 and 80 characters' });
       }
-      if (!ACCOUNT_RE.test(accountNumber)) {
-        return res.status(400).json({ error: 'Bank account number must be 9 to 18 digits' });
-      }
-      if (!IFSC_RE.test(ifscCode)) {
-        return res.status(400).json({ error: 'Invalid IFSC code format (expected e.g. SBIN0001234)' });
-      }
-      if (!PAN_RE.test(panNumber)) {
-        return res.status(400).json({ error: 'Invalid PAN format (expected 10-character ABCDE1234F)' });
-      }
-      if (!/^[2-9]\d{11}$/.test(aadhaarNumber) || !validAadhaar(aadhaarNumber)) {
-        return res.status(400).json({ error: 'Invalid 12-digit Aadhaar number (Verhoeff checksum failed)' });
-      }
       if (phoneRaw && !PHONE_RE.test(phoneRaw)) {
         return res.status(400).json({ error: 'Invalid 10-digit Indian mobile number' });
       }
 
-      const accountLast4 = accountNumber.slice(-4);
-      const ifscMasked = `${ifscCode.slice(0, 5)}••••${ifscCode.slice(-2)}`;
-      const panMasked = `${panNumber.slice(0, 5)}••••${panNumber.slice(-1)}`;
-      const aadhaarMasked = `XXXX-XXXX-${aadhaarNumber.slice(-4)}`;
-      const phoneMasked = phoneRaw ? `+91-XXXXXX${phoneRaw.slice(-4)}` : null;
+      const bankCheck = await verifyBankAccount({
+        accountNumber,
+        ifscCode,
+        accountHolderName: fullName,
+        digilockerName: existing?.digilockerName || '',
+      });
+      if (!bankCheck.ok) {
+        return res.status(400).json({ error: bankCheck.error });
+      }
+
+      const hasPreverifiedDigi = Boolean(existing?.digilockerVerified && existing?.panMasked && existing?.aadhaarMasked);
+      if (!hasPreverifiedDigi || panNumber) {
+        if (!PAN_RE.test(panNumber)) {
+          return res.status(400).json({ error: 'Invalid PAN format (expected 10-character ABCDE1234F)' });
+        }
+      }
+      if (!hasPreverifiedDigi || aadhaarNumber) {
+        if (!/^[2-9]\d{11}$/.test(aadhaarNumber) || !validAadhaar(aadhaarNumber)) {
+          return res.status(400).json({ error: 'Invalid 12-digit Aadhaar number (Verhoeff checksum failed)' });
+        }
+      }
+
+      const panMasked = panNumber ? `${panNumber.slice(0, 5)}••••${panNumber.slice(-1)}` : existing.panMasked;
+      const aadhaarMasked = aadhaarNumber ? `XXXX-XXXX-${aadhaarNumber.slice(-4)}` : existing.aadhaarMasked;
+      const phoneMasked = phoneRaw ? `+91-XXXXXX${phoneRaw.slice(-4)}` : existing?.phoneMasked || null;
+      const panEntity = panNumber ? classifyPanEntity(panNumber) : null;
 
       const blindHashes = {
-        account: blindIndex('BANK_ACCOUNT', accountNumber, vaultKey),
-        pan: blindIndex('PAN', panNumber, vaultKey),
-        aadhaar: blindIndex('AADHAAR', aadhaarNumber, vaultKey),
+        ...(existing?.blindHashes || {}),
+        account: blindIndex('BANK_ACCOUNT', bankCheck.accountNumber, vaultKey),
+        ...(panNumber && { pan: blindIndex('PAN', panNumber, vaultKey) }),
+        ...(aadhaarNumber && { aadhaar: blindIndex('AADHAAR', aadhaarNumber, vaultKey) }),
       };
 
       const kycDetailsEnc = encryptField(
         JSON.stringify({
           verifiedAt: new Date().toISOString(),
-          accountLast4,
-          ifscMasked,
-          panLast4: panNumber.slice(-4),
-          aadhaarLast4: aadhaarNumber.slice(-4),
+          accountLast4: bankCheck.accountLast4,
+          ifscMasked: bankCheck.ifscMasked,
+          bankName: bankCheck.bankName,
+          pennyDropRef: bankCheck.pennyDropRef,
+          nameMatchScore: bankCheck.nameMatchScore,
+          ...(panEntity && { panEntity: panEntity.entityType }),
         }),
         vaultKey
       );
@@ -113,15 +150,15 @@ function createProfileRouter({
       if (VaultToken && typeof VaultToken.bulkWrite === 'function') {
         const tokenOps = [
           { type: 'BANK_ACCOUNT', hash: blindHashes.account },
-          { type: 'PAN', hash: blindHashes.pan },
-          { type: 'AADHAAR', hash: blindHashes.aadhaar },
+          ...(panNumber ? [{ type: 'PAN', hash: blindHashes.pan }] : []),
+          ...(aadhaarNumber ? [{ type: 'AADHAAR', hash: blindHashes.aadhaar }] : []),
         ].map((item) => ({
           updateOne: {
             filter: { employeeId: req.user.username, blindHash: item.hash },
             update: {
               $set: {
                 type: item.type,
-                metaEnc: encryptField(JSON.stringify({ source: 'kyc-profile-vault' }), vaultKey),
+                metaEnc: encryptField(JSON.stringify({ source: 'banking-kyc-vault', bank: bankCheck.bankName }), vaultKey),
               },
             },
             upsert: true,
@@ -130,47 +167,54 @@ function createProfileRouter({
         await VaultToken.bulkWrite(tokenOps);
       }
 
+      const nameFlagged = Boolean(existing?.digilockerName && bankCheck.nameMatchScore < 60);
+      const kycStatus = nameFlagged ? 'flagged' : 'verified';
+
       await User.updateOne({ username: req.user.username }, { fullName });
 
-      let savedProfile = null;
+      const profilePayload = {
+        ...(existing || {}),
+        username: req.user.username,
+        fullName,
+        accountLast4: bankCheck.accountLast4,
+        ifscMasked: bankCheck.ifscMasked,
+        bankName: bankCheck.bankName,
+        branchName: bankCheck.branchName,
+        bankingVerified: true,
+        pennyDropRef: bankCheck.pennyDropRef,
+        nameMatchScore: bankCheck.nameMatchScore,
+        panMasked,
+        aadhaarMasked,
+        phoneMasked,
+        accountVerified: true,
+        digilockerVerified: Boolean(existing?.digilockerVerified),
+        digilockerName: existing?.digilockerName || null,
+        digilockerDocs: Array.isArray(existing?.digilockerDocs) ? existing.digilockerDocs : [],
+        digilockerVerifiedAt: existing?.digilockerVerifiedAt || null,
+        kycStatus,
+        kycDetailsEnc,
+        blindHashes,
+      };
+
+      let savedProfile = profilePayload;
       if (UserProfile) {
         if (typeof UserProfile.upsert === 'function') {
-          savedProfile = await UserProfile.upsert({
-            username: req.user.username,
-            fullName,
-            accountLast4,
-            ifscMasked,
-            panMasked,
-            aadhaarMasked,
-            phoneMasked,
-            accountVerified: true,
-            kycStatus: 'verified',
-            kycDetailsEnc,
-            blindHashes,
-          });
+          savedProfile = await UserProfile.upsert(profilePayload);
         } else if (typeof UserProfile.findOneAndUpdate === 'function') {
           savedProfile = await UserProfile.findOneAndUpdate(
             { username: req.user.username },
-            {
-              username: req.user.username,
-              fullName,
-              accountLast4,
-              ifscMasked,
-              panMasked,
-              aadhaarMasked,
-              phoneMasked,
-              accountVerified: true,
-              kycStatus: 'verified',
-              kycDetailsEnc,
-              blindHashes,
-            },
+            profilePayload,
             { upsert: true, returnDocument: 'after' }
           );
         }
       }
 
       if (presenceStore) {
-        await presenceStore.touch(req.user.username, { role: req.user.role, kycStatus: 'verified' });
+        await presenceStore.touch(req.user.username, {
+          role: req.user.role,
+          kycStatus,
+          bankingVerified: true,
+        });
       }
       if (riskCache) {
         riskCache.invalidatePrefix('risk:');
@@ -179,18 +223,30 @@ function createProfileRouter({
 
       return res.json({
         ok: true,
-        kycStatus: 'verified',
+        mode: bankCheck.mode,
+        ifscSource: bankCheck.ifscSource,
+        rails: bankCheck.rails,
+        kycStatus,
         accountVerified: true,
+        bankingVerified: true,
         profile: {
           username: req.user.username,
           fullName: savedProfile?.fullName || fullName,
-          accountLast4,
-          ifscMasked,
+          accountLast4: bankCheck.accountLast4,
+          ifscMasked: bankCheck.ifscMasked,
+          bankName: bankCheck.bankName,
+          branchName: bankCheck.branchName,
+          bankingVerified: true,
+          pennyDropRef: bankCheck.pennyDropRef,
+          nameMatchScore: bankCheck.nameMatchScore,
           panMasked,
           aadhaarMasked,
           phoneMasked,
           accountVerified: true,
-          kycStatus: 'verified',
+          digilockerVerified: Boolean(savedProfile?.digilockerVerified),
+          digilockerName: savedProfile?.digilockerName || null,
+          digilockerDocs: Array.isArray(savedProfile?.digilockerDocs) ? savedProfile.digilockerDocs : [],
+          kycStatus,
         },
       });
     } catch (err) {

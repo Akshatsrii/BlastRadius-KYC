@@ -316,3 +316,115 @@ test('OTP registration, encrypted KYC profile verification, user-locked scan, an
     server.close();
   }
 });
+
+test('DigiLocker PKCE flow, live IFSC bank check, and cross-name-match verification', async () => {
+  const prevIfscFlag = process.env.DISABLE_REMOTE_IFSC;
+  process.env.DISABLE_REMOTE_IFSC = 'true';
+
+  const models = createInMemoryModels();
+  const app = createApp(secret, auditKey, { models, redisUrl: '' });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const regRes = await fetch(`${base}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Rohan Verma',
+        username: 'rohan.v',
+        email: 'rohan@bankdemo.in',
+        password: 'CustomerPass!2026',
+      }),
+    });
+    assert.strictEqual(regRes.status, 201);
+    const { token } = await regRes.json();
+
+    // 1. IFSC Bank & Branch check
+    const ifscRes = await fetch(`${base}/banking/ifsc/SBIN0001234`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.strictEqual(ifscRes.status, 200);
+    const ifscData = await ifscRes.json();
+    assert.strictEqual(ifscData.bankName, 'State Bank of India');
+
+    // 2. Begin DigiLocker PKCE session
+    const authRes = await fetch(`${base}/digilocker/authorize`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.strictEqual(authRes.status, 200);
+    const authData = await authRes.json();
+    assert.strictEqual(authData.mode, 'sandbox-digilocker');
+    assert.ok(authData.state);
+    assert.ok(authData.codeChallenge);
+
+    // 3. Authorize consent & pull masked Aadhaar + PAN docs
+    const validAadhaar = generateValidAadhaar('34567890123');
+    const digiRes = await fetch(`${base}/digilocker/sandbox-verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        state: authData.state,
+        fullName: 'Rohan Verma',
+        panNumber: 'ABCDE1234F',
+        aadhaarNumber: validAadhaar,
+      }),
+    });
+    assert.strictEqual(digiRes.status, 200);
+    const digiText = await digiRes.text();
+    assert.ok(!digiText.includes(validAadhaar));
+    assert.ok(!digiText.includes('ABCDE1234F'));
+    const digiData = JSON.parse(digiText);
+    assert.strictEqual(digiData.digilockerVerified, true);
+    assert.strictEqual(digiData.kycStatus, 'partial');
+    assert.strictEqual(digiData.digilockerDocs.length, 2);
+
+    // 4. Verify Bank Account using matching name (PAN/Aadhaar already satisfied via DigiLocker)
+    const bankOk = await fetch(`${base}/profile/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        fullName: 'Rohan Verma',
+        accountNumber: '112233445566',
+        ifscCode: 'SBIN0001234',
+      }),
+    });
+    assert.strictEqual(bankOk.status, 200);
+    const bankOkData = await bankOk.json();
+    assert.strictEqual(bankOkData.bankingVerified, true);
+    assert.strictEqual(bankOkData.kycStatus, 'verified');
+    assert.strictEqual(bankOkData.profile.bankName, 'State Bank of India');
+    assert.strictEqual(bankOkData.profile.nameMatchScore, 100);
+    assert.match(bankOkData.profile.pennyDropRef, /^IMPS-/);
+
+    // 5. Name mismatch against DigiLocker name flags KYC profile
+    const bankMismatch = await fetch(`${base}/profile/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        fullName: 'Different Person Name',
+        accountNumber: '112233445566',
+        ifscCode: 'HDFC0000001',
+      }),
+    });
+    assert.strictEqual(bankMismatch.status, 200);
+    const mismatchData = await bankMismatch.json();
+    assert.strictEqual(mismatchData.kycStatus, 'flagged');
+    assert.strictEqual(mismatchData.profile.nameMatchScore, 0);
+  } finally {
+    if (prevIfscFlag === undefined) delete process.env.DISABLE_REMOTE_IFSC;
+    else process.env.DISABLE_REMOTE_IFSC = prevIfscFlag;
+    await app.locals.closeStores();
+    server.close();
+  }
+});

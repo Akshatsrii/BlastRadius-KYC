@@ -102,13 +102,19 @@ function FindingIcon({ kind }) {
  * All actions persist in Neon Postgres / Redis and sync live to Admin Console.
  */
 export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpdated }) {
-  const [navSection, setNavSection] = useState('kyc');
-  const [leftTab, setLeftTab] = useState('kyc'); // kyc | inspect | security
+  const [navSection, setNavSection] = useState('digilocker');
+  const [leftTab, setLeftTab] = useState('digilocker'); // digilocker | kyc | inspect | security
   const [profileData, setProfileData] = useState(null);
+  const [digiConfig, setDigiConfig] = useState(null);
+  const [digiSession, setDigiSession] = useState(null);
+  const [digiFullName, setDigiFullName] = useState(auth.fullName || auth.username);
+  const [digiPan, setDigiPan] = useState('');
+  const [digiAadhaar, setDigiAadhaar] = useState('');
 
   const [fullName, setFullName] = useState(auth.fullName || auth.username);
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('');
+  const [ifscLookup, setIfscLookup] = useState(null);
   const [panNumber, setPanNumber] = useState('');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -147,15 +153,22 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
     Promise.all([
       apiRequest('/health').catch(() => null),
       apiRequest('/profile/me', auth.token).catch(() => null),
-    ]).then(([healthRes, profRes]) => {
+      apiRequest('/digilocker/status', auth.token).catch(() => null),
+    ]).then(([healthRes, profRes, digiRes]) => {
       if (!active) return;
       if (healthRes?.data?.database) {
         const cacheTag = healthRes.data.cache?.backend === 'redis' ? 'Redis' : 'Live';
         setBackendDb(`${cacheTag} • ${healthRes.data.database === 'neon-postgres' ? 'Postgres' : 'DB'}`);
       }
+      if (digiRes?.data) {
+        setDigiConfig(digiRes.data);
+      }
       if (profRes?.data) {
         setProfileData(profRes.data);
-        if (profRes.data.fullName) setFullName(profRes.data.fullName);
+        if (profRes.data.fullName) {
+          setFullName(profRes.data.fullName);
+          setDigiFullName(profRes.data.fullName);
+        }
         onProfileUpdatedRef.current?.(profRes.data);
         if (profRes.data.latestScan) {
           setScanOutput(profRes.data.latestScan);
@@ -166,6 +179,70 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
       active = false;
     };
   }, [auth.token]);
+
+  const handleIfscChange = async (val) => {
+    const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);
+    setIfscCode(clean);
+    if (/^[A-Z]{4}0[A-Z0-9]{6}$/.test(clean)) {
+      try {
+        const { data } = await apiRequest(`/banking/ifsc/${encodeURIComponent(clean)}`, auth.token);
+        setIfscLookup(data);
+      } catch {
+        setIfscLookup(null);
+      }
+    } else {
+      setIfscLookup(null);
+    }
+  };
+
+  const handleStartDigilocker = () =>
+    runAction(async () => {
+      const { data } = await apiRequest('/digilocker/authorize', auth.token, { method: 'POST' });
+      if (data.mode === 'live-digilocker' && data.authorizeUrl) {
+        window.location.assign(data.authorizeUrl);
+        return;
+      }
+      setDigiSession(data);
+    });
+
+  const handleSandboxDigilockerSubmit = (e) => {
+    e.preventDefault();
+    if (!digiSession?.state) {
+      setError('Start a DigiLocker PKCE consent session first.');
+      return;
+    }
+    runAction(async () => {
+      const { data } = await apiRequest('/digilocker/sandbox-verify', auth.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          state: digiSession.state,
+          fullName: digiFullName,
+          panNumber: digiPan,
+          aadhaarNumber: digiAadhaar,
+        }),
+      });
+      setProfileData((prev) => ({
+        ...(prev || {}),
+        fullName: data.profile.fullName,
+        profile: { ...(prev?.profile || {}), ...data.profile },
+      }));
+      setFullName(data.profile.fullName);
+      onProfileUpdatedRef.current?.(data.profile);
+      setDigiSession(null);
+      setDigiPan('');
+      setDigiAadhaar('');
+      setVerifyNotice('DigiLocker e-KYC documents pulled and verified (zero raw PII stored).');
+      setActionsCount((c) => c + 1);
+      setRecentEvents((prev) => [
+        {
+          text: `DigiLocker e-KYC verified (${data.digilockerDocs?.length || 2} issued docs)`,
+          time: 'Just now',
+          status: 'Verified',
+        },
+        ...prev.slice(0, 4),
+      ]);
+    });
+  };
 
   async function runAction(fn) {
     setError('');
@@ -197,21 +274,24 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
       setProfileData((prev) => ({
         ...(prev || {}),
         fullName: data.profile.fullName,
-        profile: data.profile,
+        profile: { ...(prev?.profile || {}), ...data.profile },
       }));
-      onProfileUpdated?.(data.profile);
+      onProfileUpdatedRef.current?.(data.profile);
       setAccountNumber('');
       setIfscCode('');
+      setIfscLookup(null);
       setPanNumber('');
       setAadhaarNumber('');
       setPhoneNumber('');
-      setVerifyNotice('Banking & KYC credentials verified and encrypted inside vault.');
+      setVerifyNotice(
+        `Bank account (${data.profile.bankName} ••${data.profile.accountLast4}) verified via ${data.mode} (${data.profile.pennyDropRef}).`
+      );
       setActionsCount((c) => c + 1);
       setRecentEvents((prev) => [
         {
-          text: `KYC profile & bank account (****${data.profile.accountLast4}) verified`,
+          text: `Bank ${data.profile.bankName} (••••${data.profile.accountLast4}) verified — Name Match ${data.profile.nameMatchScore}%`,
           time: 'Just now',
-          status: 'Verified',
+          status: data.kycStatus === 'flagged' ? 'Flagged' : 'Verified',
         },
         ...prev.slice(0, 4),
       ]);
@@ -404,8 +484,22 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
 
   const userNavItems = [
     {
+      id: 'digilocker',
+      label: 'DigiLocker e-KYC',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M5 14a3.5 3.5 0 0 1-.5-6.95A5 5 0 0 1 14 6.5a3.5 3.5 0 0 1 .5 6.95" />
+          <path d="m8 12.5 2 2 3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ),
+      onClick: () => {
+        setNavSection('digilocker');
+        setLeftTab('digilocker');
+      },
+    },
+    {
       id: 'kyc',
-      label: 'KYC Profile & Verify',
+      label: 'Bank & IFSC Verify',
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M10 2 4 5v5c0 4 2.5 6.8 6 8 3.5-1.2 6-4 6-8V5l-6-3Z" />
@@ -557,15 +651,37 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
       {verifyNotice && <p className="sim-banner" role="status" style={{ marginBottom: 14 }}>{verifyNotice}</p>}
 
       <div className="soc-work-grid">
-        {/* LEFT CARD: KYC VERIFICATION / TEXT CHECK / SECURITY */}
+        {/* LEFT CARD: DIGILOCKER / BANKING VERIFICATION / TEXT CHECK / SECURITY */}
         <section className="soc-card">
+          <div className="kyc-progress-strip">
+            <div className={`kyc-step-pill ${savedProfile?.digilockerVerified ? 'done' : ''}`}>
+              <span>1. DigiLocker e-KYC</span>
+              <strong>{savedProfile?.digilockerVerified ? 'Verified ✓' : 'Pending'}</strong>
+            </div>
+            <div className={`kyc-step-pill ${savedProfile?.bankingVerified ? 'done' : ''}`}>
+              <span>2. Bank IFSC &amp; Penny-Drop</span>
+              <strong>
+                {savedProfile?.bankingVerified
+                  ? `Verified (${savedProfile.nameMatchScore ?? 100}% Match)`
+                  : 'Pending'}
+              </strong>
+            </div>
+          </div>
+
           <div className="soc-card-tabs">
+            <button
+              type="button"
+              className={`soc-pill-tab ${leftTab === 'digilocker' ? 'active' : ''}`}
+              onClick={() => setLeftTab('digilocker')}
+            >
+              DigiLocker e-KYC
+            </button>
             <button
               type="button"
               className={`soc-pill-tab ${leftTab === 'kyc' ? 'active' : ''}`}
               onClick={() => setLeftTab('kyc')}
             >
-              Account &amp; KYC Verify
+              Bank &amp; IFSC Verify
             </button>
             <button
               type="button"
@@ -583,30 +699,125 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
             </button>
           </div>
 
+          {leftTab === 'digilocker' && (
+            <div className="digi-panel">
+              <div className="digi-hero-box">
+                <div>
+                  <strong>
+                    DigiLocker Identity &amp; Document Verification{' '}
+                    <span className="digi-mode-tag">
+                      {digiConfig?.mode === 'live-digilocker' ? 'Live OAuth2 PKCE' : 'Sandbox PKCE'}
+                    </span>
+                  </strong>
+                  <p className="soc-muted-sm" style={{ margin: '4px 0 0' }}>
+                    Authorize DigiLocker via OAuth 2.0 PKCE (S256) to pull verified Aadhaar &amp; PAN records
+                    without storing raw PII.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="soc-btn-orange"
+                  onClick={handleStartDigilocker}
+                  disabled={loading}
+                >
+                  {savedProfile?.digilockerVerified ? 'Re-Sync DigiLocker ↻' : 'Verify with DigiLocker →'}
+                </button>
+              </div>
+
+              {digiSession && (
+                <form onSubmit={handleSandboxDigilockerSubmit} className="digi-consent-box">
+                  <div className="soc-results-head" style={{ marginBottom: 6 }}>
+                    <strong>DigiLocker Consent Session Ready (PKCE S256)</strong>
+                    <span className="soc-issues-pill">TTL: 5m</span>
+                  </div>
+                  <p className="soc-muted-sm" style={{ margin: '0 0 8px' }}>
+                    PKCE Challenge: <code>{String(digiSession.codeChallenge).slice(0, 18)}…</code>
+                  </p>
+                  <div className="user-form-grid">
+                    <label>
+                      Legal Name (as on DigiLocker Aadhaar)
+                      <input
+                        value={digiFullName}
+                        onChange={(e) => setDigiFullName(e.target.value)}
+                        placeholder="e.g. Priya Nair"
+                        required
+                      />
+                    </label>
+                    <label>
+                      PAN Number (for PANCR pull)
+                      <input
+                        value={digiPan}
+                        onChange={(e) => setDigiPan(e.target.value.toUpperCase())}
+                        placeholder="e.g. ABCDE1234F"
+                        maxLength={10}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Aadhaar Number (Verhoeff Check)
+                      <input
+                        value={digiAadhaar}
+                        onChange={(e) => setDigiAadhaar(e.target.value)}
+                        placeholder="12-digit test Aadhaar"
+                        maxLength={14}
+                        required
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="soc-btn-dark" style={{ marginTop: 10, width: '100%' }} disabled={loading}>
+                    Authorize Consent &amp; Pull e-Docs ✓
+                  </button>
+                </form>
+              )}
+
+              {savedProfile?.digilockerVerified && (
+                <div className="soc-redact-preview">
+                  <div className="soc-results-head" style={{ marginBottom: 6 }}>
+                    <strong>DigiLocker Verified: {savedProfile.digilockerName}</strong>
+                    <span className="soc-success-pill">PKCE Verified</span>
+                  </div>
+                  <div className="digi-doc-list">
+                    {(savedProfile.digilockerDocs || []).map((doc, idx) => (
+                      <div key={`${doc.uri || doc.docType}-${idx}`} className="digi-doc-row">
+                        <div>
+                          <strong>{doc.name || doc.docType}</strong>
+                          <small>{doc.issuer} &bull; {doc.uri}</small>
+                        </div>
+                        <span className="soc-success-pill">Issued ✓</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {leftTab === 'kyc' && (
             <>
               {savedProfile?.accountVerified && (
                 <div className="soc-redact-preview" style={{ marginBottom: 14 }}>
                   <div className="soc-results-head" style={{ marginBottom: 6 }}>
-                    <strong>Encrypted Vault Record Verified</strong>
-                    <span className="soc-success-pill">AES-256-GCM</span>
+                    <strong>Encrypted Banking &amp; KYC Vault Record</strong>
+                    <span className="soc-success-pill">
+                      {savedProfile.kycStatus === 'flagged' ? 'Name Mismatch Flag' : 'AES-256-GCM'}
+                    </span>
                   </div>
                   <div className="user-vault-grid">
                     <div className="user-vault-item">
-                      <span>Bank Account</span>
-                      <strong>XXXXXX{savedProfile.accountLast4}</strong>
+                      <span>Bank &amp; Branch</span>
+                      <strong>{savedProfile.bankName || 'Verified Bank'}</strong>
                     </div>
                     <div className="user-vault-item">
-                      <span>IFSC Code</span>
-                      <strong>{savedProfile.ifscMasked}</strong>
+                      <span>Account / IFSC</span>
+                      <strong>••••{savedProfile.accountLast4} / {savedProfile.ifscMasked}</strong>
                     </div>
                     <div className="user-vault-item">
-                      <span>PAN Record</span>
-                      <strong>{savedProfile.panMasked}</strong>
+                      <span>Penny-Drop Ref</span>
+                      <strong>{savedProfile.pennyDropRef || 'IMPS-VERIFIED'}</strong>
                     </div>
                     <div className="user-vault-item">
-                      <span>Aadhaar Vault</span>
-                      <strong>{savedProfile.aadhaarMasked}</strong>
+                      <span>DigiLocker Name Match</span>
+                      <strong>{savedProfile.nameMatchScore ?? 100}%</strong>
                     </div>
                   </div>
                 </div>
@@ -615,11 +826,11 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
               <form onSubmit={handleProfileVerify} className="user-kyc-form">
                 <div className="user-form-grid">
                   <label>
-                    Full Legal Name
+                    Account Holder Legal Name
                     <input
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Full name as on PAN / Aadhaar"
+                      placeholder="Full name as on bank passbook"
                       required
                     />
                   </label>
@@ -643,39 +854,49 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
                     />
                   </label>
                   <label>
-                    IFSC Code
+                    IFSC Code (Live Bank Lookup)
                     <input
                       value={ifscCode}
-                      onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                      onChange={(e) => handleIfscChange(e.target.value)}
                       placeholder="e.g. SBIN0001234"
                       maxLength={11}
                       required
                     />
+                    {ifscLookup && (
+                      <small className="ifsc-resolved-note">
+                        ✓ {ifscLookup.bankName} — {ifscLookup.branchName}
+                        {ifscLookup.city ? `, ${ifscLookup.city}` : ''}
+                      </small>
+                    )}
                   </label>
-                  <label>
-                    PAN Number
-                    <input
-                      value={panNumber}
-                      onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
-                      placeholder="e.g. ABCDE1234F"
-                      maxLength={10}
-                      required
-                    />
-                  </label>
-                  <label>
-                    Aadhaar Number (Verhoeff Check)
-                    <input
-                      value={aadhaarNumber}
-                      onChange={(e) => setAadhaarNumber(e.target.value)}
-                      placeholder="12-digit synthetic/test Aadhaar"
-                      maxLength={14}
-                      required
-                    />
-                  </label>
+                  {!savedProfile?.digilockerVerified && (
+                    <>
+                      <label>
+                        PAN Number
+                        <input
+                          value={panNumber}
+                          onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                          placeholder="e.g. ABCDE1234F"
+                          maxLength={10}
+                          required
+                        />
+                      </label>
+                      <label>
+                        Aadhaar Number (Verhoeff Check)
+                        <input
+                          value={aadhaarNumber}
+                          onChange={(e) => setAadhaarNumber(e.target.value)}
+                          placeholder="12-digit test Aadhaar"
+                          maxLength={14}
+                          required
+                        />
+                      </label>
+                    </>
+                  )}
                 </div>
 
                 <button type="submit" className="soc-btn-orange" style={{ width: '100%' }} disabled={loading}>
-                  {loading ? 'Verifying & Encrypting...' : 'Verify & Save to Encrypted Vault →'}
+                  {loading ? 'Verifying Bank & IFSC...' : 'Verify Bank Account & Save to Vault →'}
                 </button>
               </form>
             </>
