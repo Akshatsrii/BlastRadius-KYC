@@ -4,13 +4,13 @@
 
 BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
 
-**Live Demo:** https://blastradius-kyc.onrender.com *(deployed via Docker on Render + Neon Lakebase Postgres + Google Gemini `gemini-3.5-flash-lite`)*
+**Live Demo:** https://blastradius-kyc.onrender.com *(deployed via Docker on Render + Neon Lakebase Postgres + Vercel Multi-Service `vercel.json` + Google Gemini)*
 
-**Demo Login Credentials** *(synthetic prototype accounts — use synthetic data only)*:
-- **Security Admin:** `admin1` / `MyLongPass456` *(Risk table, What-If Blast Graph, Approvals + Gemini Draft, Compliance Posture, Audit Merkle Anchor, AI Triage Agent)*
-- **Scanner Console:** `scanner1` / `MyLongPass123` *(Mailbox PII scan, Safe Redactor, Async Queue, OCR Image upload)*
+**Access Model & Provisioning** *(synthetic prototype data only)*:
+- **Customer KYC Portal (`role: 'user'`):** Public customer registration with Email OTP verification (`Resend` / `Brevo` / Sandbox), **DigiLocker OAuth 2.0 PKCE** e-KYC pull, **Banking IFSC & Penny-Drop** verification (`ifsc.razorpay.com` + cross-name match), AES-256-GCM vault encryption, OCR document scan, and TOTP MFA.
+- **Security Admin Console (`role: 'admin'`):** Provisioned privately via `node seed.js <adminUser> <strongPassword> admin` (public admin signup and demo shortcuts are disabled). Displays live Redis user presence, DigiLocker/Banking verification directory, What-If BFS Blast Graph, Dual-Control Approvals + RAG drafts, Audit Merkle Anchor, and AI Triage Agent.
 
-**Status:** live deployment & banking-grade prototype verified (`53` backend tests across `20` suites, `oxlint` `0` errors, Vite build, live **Neon Lakebase Postgres** & **Gemini `gemini-3.5-flash-lite`** E2E across monolith + 4-microservice stack, and live MCP stdio handshake).
+**Status:** Verified (`57` backend & integration tests across `21` suites, `oxlint` `0` warnings / `0` errors across `16` files, Vite production build, Neon Lakebase Postgres migrations, Redis caching/presence/OTP with LRU fallback, Vercel multi-service bindings, and MCP stdio server).
 
 ---
 
@@ -242,11 +242,10 @@ BlastRadius/
 ```bash
 npm install
 cd client && npm install && cd ..
-cp .env.example .env   # set separate 32+ char JWT_SECRET and AUDIT_KEY, plus MONGO_URI
-npm test               # runs 53 tests across 20 suites
-node seed.js scanner1 MyLongPass123 scanner
-node seed.js admin1 MyLongPass456 admin
-npm start              # single-process server
+cp .env.example .env   # set separate 32+ char JWT_SECRET, AUDIT_KEY, VAULT_KEY, plus DATABASE_URL / MONGO_URI & optional REDIS_URL
+npm test               # runs 57 tests across 21 suites
+node seed.js <admin_username> <StrongAdminPass!23> admin
+npm start              # single-process server (or deploy via vercel.json multi-service gateway)
 # OR boot all 4 zero-trust microservices locally:
 npm run start:micro
 ```
@@ -287,7 +286,7 @@ Example MCP client configuration:
 | :--- | :--- |
 | `400` | Invalid request body, query, or malformed 24-hex ObjectId |
 | `401` | Missing, expired, or invalid JWT (`HS256`) |
-| `403` | Authenticated user lacks required role (`admin` vs `scanner`) |
+| `403` | Authenticated user lacks required role (`admin` vs `user`) or wrong portal |
 | `404` | Task or async scan job ID not found |
 | `429` | Login rate-limit exceeded or async `JobQueue` backpressure active |
 | `503` | `ANTHROPIC_API_KEY` not configured for `/tasks/:id/draft` |
