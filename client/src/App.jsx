@@ -389,9 +389,9 @@ export default function App() {
               Stay <span className="text-orange">Compliant</span> Tomorrow.
             </h1>
             <p className="login-hero-sub">
-              Detect KYC data exposure, map blast radius,
+              Verify DigiLocker e-KYC &amp; bank IFSC credentials,
               <br />
-              and stay ahead of cyber threats — before they happen.
+              map blast radius, and keep customer PII zero-trust protected.
             </p>
 
             <div className="login-feature-grid">
@@ -407,6 +407,26 @@ export default function App() {
 
               <div className="login-feature-card">
                 <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#f97316" strokeWidth="2">
+                    <path d="M6.5 16.5a4 4 0 0 1-.8-7.9A5.5 5.5 0 0 1 16.5 7.5a3.8 3.8 0 0 1 .7 7.5H6.5Z" />
+                    <path d="m9.5 12 1.8 1.8 3.5-3.6" stroke="#0f172a" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <span>DigiLocker<br />PKCE Verify</span>
+              </div>
+
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1e293b" strokeWidth="1.9">
+                    <path d="M3 10h18M5 10v7m4-7v7m6-7v7m4-7v7M3 17h18M12 3 3 7h18l-9-4Z" strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx="17.5" cy="17.5" r="3.5" fill="#f97316" stroke="#fff" strokeWidth="1.3" />
+                  </svg>
+                </div>
+                <span>IFSC &amp; Bank<br />Penny-Drop</span>
+              </div>
+
+              <div className="login-feature-card">
+                <div className="login-feature-icon">
                   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1e293b" strokeWidth="1.7">
                     <path d="M6 6l6 6m6-6l-6 6m0 0l-6 6m6-6l6 6" />
                     <circle cx="6" cy="6" r="2.6" fill="#f97316" stroke="#ea580c" />
@@ -416,30 +436,7 @@ export default function App() {
                     <circle cx="18" cy="18" r="2.6" fill="#f97316" stroke="#ea580c" />
                   </svg>
                 </div>
-                <span>Blast Radius<br />Graph</span>
-              </div>
-
-              <div className="login-feature-card">
-                <div className="login-feature-icon">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
-                    <rect x="6" y="6" width="12" height="12" rx="2.5" fill="#f97316" />
-                    <path d="M9 3v3m3-3v3m3-3v3M9 18v3m3-3v3m3-3v3M3 9h3m-3 3h3m-3 3h3M18 9h3m-3 3h3m-3 3h3" stroke="#ea580c" strokeWidth="1.8" strokeLinecap="round" />
-                    <text x="12" y="14.6" textAnchor="middle" fill="#fff" fontSize="7.4" fontWeight="800" fontFamily="system-ui, sans-serif">AI</text>
-                  </svg>
-                </div>
-                <span>AI Triage<br />Agent</span>
-              </div>
-
-              <div className="login-feature-card">
-                <div className="login-feature-icon">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
-                    <path d="M6.5 3.5h8.2l3.8 3.8V19a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z" fill="#1e293b" />
-                    <path d="M9 9.5h6M9 12.5h4" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-                    <circle cx="16.8" cy="16.8" r="4.2" fill="#f97316" stroke="#fff" strokeWidth="1.2" />
-                    <path d="m15 16.8 1.2 1.2 2.4-2.4" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <span>Compliance<br />Ready</span>
+                <span>Blast Radius<br />&amp; AI Triage</span>
               </div>
             </div>
           </section>
