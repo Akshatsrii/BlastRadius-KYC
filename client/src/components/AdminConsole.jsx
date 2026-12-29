@@ -99,6 +99,7 @@ export default function AdminConsole({
   const [zoomPct, setZoomPct] = useState(100);
   const [showDocs, setShowDocs] = useState(false);
   const [hoverPoint, setHoverPoint] = useState(null);
+  const [userFilter, setUserFilter] = useState('all');
 
   const filteredRows = rows.filter((r) => {
     const q = search.trim().toLowerCase();
@@ -162,6 +163,10 @@ export default function AdminConsole({
   ];
 
   const filteredUsers = adminUsers.filter((u) => {
+    if (userFilter === 'online' && !u.online) return false;
+    if (userFilter === 'digilocker' && !u.digilockerVerified) return false;
+    if (userFilter === 'verified' && u.kycStatus !== 'verified') return false;
+    if (userFilter === 'flagged' && u.kycStatus !== 'flagged') return false;
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     return (
@@ -174,6 +179,9 @@ export default function AdminConsole({
   });
 
   const onlineUsersCount = adminUsers.filter((u) => u.online).length;
+  const digiVerifiedCount = adminUsers.filter((u) => u.digilockerVerified).length;
+  const fullKycVerifiedCount = adminUsers.filter((u) => u.kycStatus === 'verified').length;
+  const flaggedUsersCount = adminUsers.filter((u) => u.kycStatus === 'flagged').length;
 
   return (
     <div className="adm-shell">
@@ -393,8 +401,11 @@ export default function AdminConsole({
             <div className="adm-kpi-card">
               <span className="adm-kpi-ico adm-ico-orange">👥</span>
               <div>
-                <div className="adm-kpi-lbl">Scanned Employees</div>
+                <div className="adm-kpi-lbl">Monitored Accounts</div>
                 <strong className="adm-kpi-num">{rows.length}</strong>
+                <div className="soc-muted" style={{ fontSize: '0.72rem' }}>
+                  {adminUsers.length} registered &bull; {digiVerifiedCount} DigiLocker
+                </div>
               </div>
             </div>
 
@@ -918,6 +929,44 @@ export default function AdminConsole({
                         Sync Directory
                       </button>
                     </div>
+                  </div>
+
+                  <div className="adm-users-kpis">
+                    <div className="adm-user-kpi">
+                      <span>Total Registered</span>
+                      <strong>{adminUsers.length}</strong>
+                    </div>
+                    <div className="adm-user-kpi">
+                      <span>DigiLocker e-KYC</span>
+                      <strong>{digiVerifiedCount}</strong>
+                    </div>
+                    <div className="adm-user-kpi">
+                      <span>Full KYC Verified</span>
+                      <strong className="ok">{fullKycVerifiedCount}</strong>
+                    </div>
+                    <div className="adm-user-kpi">
+                      <span>Flagged Mismatch</span>
+                      <strong className={flaggedUsersCount > 0 ? 'danger' : ''}>{flaggedUsersCount}</strong>
+                    </div>
+                  </div>
+
+                  <div className="adm-chip-row" role="group" aria-label="Filter registered users">
+                    {[
+                      { id: 'all', label: `All (${adminUsers.length})` },
+                      { id: 'online', label: `Online (${onlineUsersCount})` },
+                      { id: 'digilocker', label: `DigiLocker (${digiVerifiedCount})` },
+                      { id: 'verified', label: `Verified (${fullKycVerifiedCount})` },
+                      { id: 'flagged', label: `Flagged (${flaggedUsersCount})` },
+                    ].map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        className={`adm-chip-btn ${userFilter === chip.id ? 'active' : ''}`}
+                        onClick={() => setUserFilter(chip.id)}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
                   </div>
 
                   {filteredUsers.length === 0 ? (

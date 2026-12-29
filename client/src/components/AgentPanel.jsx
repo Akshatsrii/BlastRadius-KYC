@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { apiRequest } from '../api';
 
 export default function AgentPanel({ token, employees }) {
-  const [employeeId, setEmployeeId] = useState(employees[0]?._id || 'demo-emp');
+  const [employeeId, setEmployeeId] = useState(employees[0]?._id || '');
   const [goal, setGoal] = useState('Assess blast radius and recommend fastest exposure cut');
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export default function AgentPanel({ token, employees }) {
           list="employee-options"
           value={employeeId}
           onChange={(e) => setEmployeeId(e.target.value)}
-          placeholder="Employee ID (e.g. demo-emp)"
+          placeholder="Account ID (e.g. username)"
           required
         />
         <datalist id="employee-options">
