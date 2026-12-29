@@ -701,6 +701,18 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
 
           {leftTab === 'digilocker' && (
             <div className="digi-panel">
+              <div className="digi-steps-bar" aria-label="DigiLocker verification stages">
+                <div className={`digi-stage ${digiSession || savedProfile?.digilockerVerified ? 'active' : ''}`}>
+                  <span>01</span> PKCE Consent
+                </div>
+                <div className={`digi-stage ${savedProfile?.digilockerVerified ? 'active' : ''}`}>
+                  <span>02</span> UIDAI &amp; PAN Pull
+                </div>
+                <div className={`digi-stage ${savedProfile?.bankingVerified ? 'active' : ''}`}>
+                  <span>03</span> Bank Cross-Match
+                </div>
+              </div>
+
               <div className="digi-hero-box">
                 <div>
                   <strong>
@@ -780,13 +792,29 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
                     {(savedProfile.digilockerDocs || []).map((doc, idx) => (
                       <div key={`${doc.uri || doc.docType}-${idx}`} className="digi-doc-row">
                         <div>
-                          <strong>{doc.name || doc.docType}</strong>
+                          <strong>
+                            {doc.name || doc.docType}
+                            {doc.maskedId && <span className="digi-masked-chip">{doc.maskedId}</span>}
+                          </strong>
                           <small>{doc.issuer} &bull; {doc.uri}</small>
                         </div>
                         <span className="soc-success-pill">Issued ✓</span>
                       </div>
                     ))}
                   </div>
+                  {!savedProfile.bankingVerified && (
+                    <button
+                      type="button"
+                      className="soc-btn-orange"
+                      style={{ marginTop: 10, width: '100%' }}
+                      onClick={() => {
+                        setLeftTab('kyc');
+                        setNavSection('kyc');
+                      }}
+                    >
+                      Next Step: Verify Bank Account &amp; IFSC →
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -818,6 +846,18 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
                     <div className="user-vault-item">
                       <span>DigiLocker Name Match</span>
                       <strong>{savedProfile.nameMatchScore ?? 100}%</strong>
+                      <div className="match-meter-track" aria-hidden="true">
+                        <div
+                          className={`match-meter-fill ${
+                            (savedProfile.nameMatchScore ?? 100) >= 80
+                              ? 'ok'
+                              : (savedProfile.nameMatchScore ?? 100) >= 60
+                                ? 'warn'
+                                : 'bad'
+                          }`}
+                          style={{ width: `${savedProfile.nameMatchScore ?? 100}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -863,10 +903,20 @@ export default function UserPortal({ auth, onLogout, onMfaEnabled, onProfileUpda
                       required
                     />
                     {ifscLookup && (
-                      <small className="ifsc-resolved-note">
-                        ✓ {ifscLookup.bankName} — {ifscLookup.branchName}
-                        {ifscLookup.city ? `, ${ifscLookup.city}` : ''}
-                      </small>
+                      <div className="ifsc-card-preview">
+                        <div className="ifsc-resolved-note">
+                          ✓ {ifscLookup.bankName} — {ifscLookup.branchName}
+                          {ifscLookup.city ? `, ${ifscLookup.city}` : ''}
+                        </div>
+                        {ifscLookup.rails && (
+                          <div className="ifsc-rails-row">
+                            {ifscLookup.rails.imps && <span>IMPS ✓</span>}
+                            {ifscLookup.rails.neft && <span>NEFT ✓</span>}
+                            {ifscLookup.rails.rtgs && <span>RTGS ✓</span>}
+                            {ifscLookup.rails.upi && <span>UPI ✓</span>}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </label>
                   {!savedProfile?.digilockerVerified && (
