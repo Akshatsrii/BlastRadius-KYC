@@ -1,16 +1,23 @@
 # BlastRadius KYC
 
-> **"If this employee account is compromised today, what customer data gets exposed?"**
+[![Tests](https://img.shields.io/badge/tests-57%20passing%20(21%20suites)-16a34a?style=flat-square)](#evaluation-benchmark--ocr-metrics)
+[![Lint](https://img.shields.io/badge/oxlint-0%20warnings%20%7C%200%20errors-0ea5e9?style=flat-square)](#quick-start)
+[![Security](https://img.shields.io/badge/security-Zero--PII%20AES--256--GCM-f97316?style=flat-square)](#security-controls--threat-model)
+[![Database](https://img.shields.io/badge/database-Neon%20Postgres%20%7C%20MongoDB-334155?style=flat-square)](#environment-variables--cloud-deployment)
+[![Cache](https://img.shields.io/badge/redis-Cache%20%2B%20OTP%20%2B%20Presence-dc2626?style=flat-square)](#system-design--solid-engineering)
+[![Deploy](https://img.shields.io/badge/deploy-Render%20Docker%20%2B%20Vercel%20Services-0f172a?style=flat-square)](#environment-variables--cloud-deployment)
 
-BlastRadius KYC is a pre-breach Data Security Posture Management (DSPM) platform for Indian banking & KYC workflows. Instead of waiting for an employee account compromise to discover leaked customer PII in mailboxes, it scores exposure beforehand, models downstream lateral-movement paths with a **BFS Blast Radius graph**, enforces **rescan-verified remediation**, retrieves grounded policy clauses via **Hybrid BM25 + TF-IDF RAG**, exposes safe tools over an official **stdio MCP server**, and records every API action in an **HMAC-SHA256 hash-chained audit trail**.
+> **"If an account or KYC credential is exposed today, how do you verify customers securely and contain the blast radius before a breach?"**
 
-**Live Demo:** https://blastradius-kyc.onrender.com *(deployed via Docker on Render + Neon Lakebase Postgres + Vercel Multi-Service `vercel.json` + Google Gemini)*
+BlastRadius KYC is a **zero-PII Indian Banking KYC Verification & Pre-Breach DSPM Platform**. It combines a **Customer KYC Verification Portal** (Email OTP registration, **DigiLocker OAuth 2.0 PKCE** e-KYC pull, **live IFSC Bank & Penny-Drop** verification with cross-name matching, and OCR document inspection) with a **Security Admin SOC Console** (live Redis user presence, **BFS Blast Radius graph** + What-If simulator, 4-eyes remediation with rescan verification, **Hybrid BM25 + TF-IDF Policy RAG**, **stdio MCP server**, and an **HMAC-SHA256 hash-chained audit ledger**).
+
+**Live Deployment:** https://blastradius-kyc.onrender.com *(Docker on Render + Neon Lakebase Postgres + Vercel Multi-Service `vercel.json` + Google Gemini)*
 
 **Access Model & Provisioning** *(synthetic prototype data only)*:
-- **Customer KYC Portal (`role: 'user'`):** Public customer registration with Email OTP verification (`Resend` / `Brevo` / Sandbox), **DigiLocker OAuth 2.0 PKCE** e-KYC pull, **Banking IFSC & Penny-Drop** verification (`ifsc.razorpay.com` + cross-name match), AES-256-GCM vault encryption, OCR document scan, and TOTP MFA.
-- **Security Admin Console (`role: 'admin'`):** Provisioned privately via `node seed.js <adminUser> <strongPassword> admin` (public admin signup and demo shortcuts are disabled). Displays live Redis user presence, DigiLocker/Banking verification directory, What-If BFS Blast Graph, Dual-Control Approvals + RAG drafts, Audit Merkle Anchor, and AI Triage Agent.
+- **Customer KYC Portal (`role: 'user'`):** Open self-registration (`POST /register`) with optional free Email OTP (`Resend` / `Brevo` / Sandbox), DigiLocker OAuth 2.0 PKCE consent flow, live IFSC (`ifsc.razorpay.com`) & penny-drop verification, cross-name match scoring, AES-256-GCM vault storage, OCR scanning, and TOTP 2FA.
+- **Security Admin Console (`role: 'admin'`):** Isolated Admin Portal login (`portal: 'admin'`); public admin signup and demo shortcuts are disabled. Admins are provisioned privately via `node seed.js <adminUser> <strongPassword> admin`.
 
-**Status:** Verified (`57` backend & integration tests across `21` suites, `oxlint` `0` warnings / `0` errors across `16` files, Vite production build, Neon Lakebase Postgres migrations, Redis caching/presence/OTP with LRU fallback, Vercel multi-service bindings, and MCP stdio server).
+**Verified Build & Test Status:** `57 / 57` tests passing across `21` suites (`npm test`), `oxlint` `0` warnings / `0` errors across `16` client files, Vite production bundle clean, Neon Postgres migrations (`001`–`003`), Redis/LRU fallback, and Vercel 5-service gateway routing verified.
 
 ---
 
@@ -22,48 +29,75 @@ In July 2026, Bank of Baroda reported that a compromised employee email account 
 
 ---
 
-## Microservices Architecture (`npm run start:micro`)
+## Architecture: Monolith (`app.js`) & Zero-Trust Microservices (`vercel.json` / `npm run start:micro`)
 
-BlastRadius runs either as a single modular Express composition (`npm start`) or as **4 zero-trust microservices** behind a resilient API Gateway (`npm run start:micro` / `docker-compose.microservices.yml`):
+BlastRadius runs as a single Express + Postgres/Mongo server (`npm start` on Render/Docker) **or** as **5 coordinated Vercel Services / 4 zero-trust backend microservices** behind an API Gateway (`vercel.json` / `docker-compose.microservices.yml`):
 
 ```mermaid
 flowchart LR
-    UI["React Security Console (Admin / Scanner)"] -->|"JWT + TOTP MFA"| GW["microservices/gateway (:3000)"]
-    MCP["MCP Client"] -->|"stdio JSON-RPC"| MCPSRV["mcp-server.js (6 Tools)"]
+    UI["React Console (Customer KYC Portal / Admin SOC) — /"] -->|"/api/* (JWT + TOTP MFA)"| GW["microservices/gateway (Public)"]
+    MCP["MCP Client"] -->|"stdio JSON-RPC"| MCPSRV["mcp-server.js (8 Tools)"]
 
-    GW -->|"HMAC + CircuitBreaker"| SCANSVC["microservices/scanner-svc (:3001)"]
-    GW -->|"HMAC + CircuitBreaker"| AISVC["microservices/ai-rag-svc (:3002)"]
-    GW -->|"HMAC + CircuitBreaker"| AUDITSVC["microservices/audit-svc (:3003)"]
+    GW -->|"SCANNER_SVC_URL + HMAC + CircuitBreaker"| SCANSVC["microservices/scanner-svc (Internal)"]
+    GW -->|"AI_RAG_SVC_URL + HMAC + CircuitBreaker"| AISVC["microservices/ai-rag-svc (Internal)"]
+    GW -->|"AUDIT_SVC_URL + HMAC + CircuitBreaker"| AUDITSVC["microservices/audit-svc (Internal)"]
 
-    SCANSVC -->|"AES-256-GCM + Blind Index"| DB[("MongoDB: Scan, Task, VaultToken, AccessEdge, Audit, User")]
+    GW <-->|"Cache, OTP TTL, Presence, Revoked JTI"| REDIS[("Redis / LruCache Fallback")]
+    GW -->|"OAuth2 PKCE + Live IFSC"| EXT["DigiLocker / Razorpay IFSC / Resend & Brevo"]
+    SCANSVC -->|"AES-256-GCM + Blind Index"| DB[("Neon Lakebase Postgres / MongoDB")]
     AISVC -->|"BFS + BM25/TF-IDF + Agent"| DB
-    AUDITSVC -->|"seq + HMAC-SHA256 Chain"| DB
-    AISVC -->|"Counts + [POL-XX] Only"| LLM["Anthropic Claude"]
+    AUDITSVC -->|"seq + HMAC-SHA256 Merkle Chain"| DB
+    AISVC -->|"Counts + [POL-XX] Only"| LLM["Google Gemini / Anthropic Claude"]
 ```
 
 ---
 
 ## How the Core Flows Work
 
-### 1. Zero-PII Boundary (Scan, Draft & Audit)
-Raw email bodies, raw PAN/Aadhaar strings, and uploaded KYC images **never** leave the volatile request memory:
+### 1. Customer DigiLocker PKCE & Banking Verification Flow
+Customers onboard with Email OTP, verify identity documents via DigiLocker PKCE (`S256`), and verify bank accounts via live IFSC resolution & penny-drop cross-checking — while **zero raw Aadhaar, PAN, or bank account numbers** are persisted in plaintext or returned over any API:
 
 ```mermaid
 sequenceDiagram
-    participant S as Scanner Client
-    participant API as Express API (app.js)
-    participant DB as MongoDB
-    participant RAG as Hybrid RAG (rag.js)
-    participant LLM as Anthropic Claude
+    participant U as Customer Portal
+    participant API as Gateway / App
+    participant R as Redis (otpStore / presenceStore)
+    participant DL as DigiLocker OAuth2 PKCE / Sandbox
+    participant BK as Razorpay IFSC & Penny-Drop
+    participant DB as Neon Postgres / MongoDB
 
-    S->>API: POST /scan (employeeId, mails)
+    U->>API: POST /api/otp/send -> POST /api/register
+    API->>R: Store HMAC OTP (5m TTL) & online presence (90s TTL)
+    U->>API: POST /api/digilocker/authorize
+    API->>R: Save PKCE codeVerifier under 5m state
+    API-->>U: authorizeUrl (live) OR PKCE challenge (sandbox)
+    U->>DL: Consent & pull masked ADHAR + PANCR
+    API->>DB: Store masked IDs, AES-256-GCM enc, VaultToken blind hashes
+    U->>API: POST /api/profile/verify (Account, IFSC, Holder Name)
+    API->>BK: GET ifsc.razorpay.com/:ifsc + Penny-Drop + Name Match Score
+    API->>DB: Update kycStatus (verified or flagged if mismatch < 60%)
+    Note over API,DB: Admin Console Directory reflects live online & KYC status every 10s
+```
+
+### 2. Zero-PII Boundary (Scan, Draft & Audit)
+Raw email bodies, raw PAN/Aadhaar strings, and uploaded KYC images **never** leave volatile request memory:
+
+```mermaid
+sequenceDiagram
+    participant U as Customer / Operator Client
+    participant API as Express API (app.js / gateway)
+    participant DB as Neon Postgres / MongoDB
+    participant RAG as Hybrid RAG (rag.js)
+    participant LLM as Gemini / Claude
+
+    U->>API: POST /api/scan (server-locked account ID for role=user)
     API->>API: scan(mails) -> [{ type, weight }]
     API->>DB: Scan.create + Task.bulkWrite (No raw PII)
-    API->>API: Invalidate LruCache ("risk:")
-    API-->>S: { risk, findings } (No raw values)
-    Note over API,DB: Middleware logs { seq, username, action, status, prev, hash }
+    API->>API: Invalidate Redis/LRU cache ("risk:*")
+    API-->>U: { risk, findings } (Zero raw values)
+    Note over API,DB: Audit chain appends { seq, username, action, status, prev, hash }
 
-    Note over API,LLM: Later, Security Admin requests reminder draft
+    Note over API,LLM: Security Admin requests remediation reminder draft
     API->>RAG: retrieve(task.type + action, topK=2)
     RAG-->>API: Grounded [POL-XX] Policy Citations
     API->>LLM: Counts {"PAN":1} + Policy Citations (Zero PII)
@@ -101,13 +135,13 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 | Design Principle / Pattern | Where Applied | Honest Current Boundary |
 | :--- | :--- | :--- |
-| **Caching & Write Invalidation** | [cache.js](cache.js): $O(1)$ `Map`-based TTL LRU cache on `GET /risk` (`X-Cache: HIT \| MISS`), cleared on every scan | Single-node in-memory; multi-instance requires Redis |
-| **Async Queue & Backpressure** | [queue.js](queue.js): Bounded `JobQueue` (`concurrency: 2`, `maxQueueSize: 50` → `429`) via `POST /scan/async` | In-process queue; durable jobs require BullMQ + Redis |
-| **Batch Writes & DB Indexes** | [models/Scan.js](models/Scan.js) & [models/Task.js](models/Task.js) compound indexes; `Task.bulkWrite` in `app.js` | Aggregation scales cleanly per employee |
-| **Concurrency-Safe Audit Chain** | [audit.js](audit.js): `seq` unique index + HMAC-SHA256 + `E11000` race retries + SHA-256 Merkle root (`/audit/proof`) | Verifies tail truncation against anchored `merkleRoot` |
-| **Single Responsibility (SRP)** | Modular Express `routes/` (`auth`, `scan`, `risk`, `tasks`, `rag`, `audit`), `services/scanService.js`, `middleware/`, and split React `components/` | Core engines remain framework-agnostic |
-| **Open/Closed (OCP)** | [scanner.js](scanner.js) `detectors` table allows adding PII/secret rules without changing `scan()` | Policy parser assumes `## [POL-XX]` headings |
-| **Dependency Inversion (DIP)** | `createApp(..., { draft, scanImage, rag })`, `createScanService({ Scan, Task, riskCache })`, `createMcpTools({ rag, auditKey, ensureDb })` | Mongoose models are passed from `app.js` composition root |
+| **Dual-Mode Redis + LRU Fallback** | [redisStore.js](redisStore.js) & [cache.js](cache.js): Risk cache (`X-Cache: HIT \| MISS`), 5m OTP TTL, JWT revocation list, and 90s user presence | Uses `LruCache` automatically in-process when `REDIS_URL` is unset |
+| **Async Queue & Backpressure** | [queue.js](queue.js): Bounded `JobQueue` (`concurrency: 2`, `maxQueueSize: 50` → `429`) via `POST /scan/async` | In-process queue; durable worker retries require BullMQ + Redis |
+| **Batch Writes & DB Abstraction** | [db/pgRepositories.js](db/pgRepositories.js) & [models/](models/): Seamless Neon Postgres SQL (`001`–`003`) & Mongoose parity (`Task.bulkWrite`, `VaultToken`) | Postgres repository filters map core operational patterns cleanly |
+| **Concurrency-Safe Audit Chain** | [audit.js](audit.js): `seq` unique constraint + HMAC-SHA256 + `E11000`/`23505` race retries + SHA-256 Merkle root (`/audit/proof`) | Verifies tail truncation against an external anchored `merkleRoot` |
+| **Single Responsibility (SRP)** | Split routers (`routes/auth`, `profile`, `digilocker`, `scan`, `risk`, `tasks`, `rag`, `audit`, `agent`), `services/`, `middleware/`, and UI `components/` | Core analyzers stay framework-agnostic |
+| **Open/Closed (OCP)** | [scanner.js](scanner.js) `detectors` table + [services/bankVerification.js](services/bankVerification.js) allow adding rules/providers cleanly | Policy parser expects `## [POL-XX]` markdown sections |
+| **Dependency Inversion (DIP)** | `createApp(..., { draft, scanImage, rag, models })`, runtime Vercel binding resolvers in [microservices/gateway/index.js](microservices/gateway/index.js) | Composition root injects models cleanly for unit/integration isolation |
 
 ---
 
@@ -140,8 +174,13 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 - [x] **SRE Telemetry & Security Headers** ([metrics.js](metrics.js), [middleware/security.js](middleware/security.js)): Circular ring-buffer `p50`/`p95`/`p99` latency metrics (`GET /metrics`, `GET /metrics/prometheus`), `X-Request-Id` correlation, HSTS, COOP/CORP, `nosniff`, `DENY`, `415` JSON validation, and prototype-pollution blocking.
 - [x] **4-Eyes Remediation Tasks & Rescan Verification** ([fixes.js](fixes.js), [models/Task.js](models/Task.js)): Severity-based SLA timers (`2h–72h`), dual-control (`POST /tasks/:id/co-approve`), false-positive rejection (`POST /tasks/:id/reject`), and `pending` → `approved` → `verified` (or reopened `pending`) rescan state machine.
 - [x] **Stdio MCP Server** ([mcp-server.js](mcp-server.js)): Official `@modelcontextprotocol/sdk` server exposing 8 tools (`scan_text`, `redact_text`, `query_security_policy`, `get_blast_radius`, `simulate_blast_cut`, `get_risk_ranking`, `verify_audit_chain`, `run_triage_agent`).
-- [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): Separate **Admin** (KPIs, Regulatory Compliance Posture tab, risk table + spike history, interactive SVG What-If Blast Radius simulator, 4-eyes task approvals/SLAs, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent tab) and **Scanner** (sync/async text scan, OCR image upload) interfaces.
-- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`53` tests across `20` suites).
+- [x] **Customer Account Onboarding, OTP & Role-Isolated Auth** ([routes/auth.js](routes/auth.js), [services/otpService.js](services/otpService.js)): Customer self-signup (`POST /register`), free Email OTP (`Resend`, `Brevo`, or labeled Sandbox preview), strict `portal: 'customer' | 'admin'` login enforcement, 5-attempt lockout (`423`), and RFC-6238 TOTP MFA.
+- [x] **DigiLocker OAuth 2.0 PKCE e-KYC** ([services/digilockerService.js](services/digilockerService.js), [routes/digilocker.js](routes/digilocker.js)): `S256` PKCE state stored in Redis (`5m` TTL), supporting live MeriPehchaan / DigiLocker OAuth2 partner callback or labeled Sandbox e-KYC pull (`ADHAR`, `PANCR`, `BNKVR`).
+- [x] **Live Banking Verification (IFSC + Penny-Drop + Cross-Match)** ([services/bankVerification.js](services/bankVerification.js), [routes/profile.js](routes/profile.js)): Real-time IFSC Bank/Branch/Rail resolution (`https://ifsc.razorpay.com/:code` + RBI fallback), PAN entity classification, IMPS penny-drop adapter/sandbox trace, and automatic **DigiLocker-to-Bank Name Match Scoring** (`flagged` posture if mismatch `< 60%`).
+- [x] **Real-Time Redis Store & Admin User Directory** ([redisStore.js](redisStore.js), `GET /admin/users`): Risk caching, distributed JWT revocation, 5m OTP TTLs, 90s online presence tracking, and 10s Admin Directory auto-sync with KYC/DigiLocker filter chips.
+- [x] **Vercel Multi-Service Deployment Config** ([vercel.json](vercel.json)): 5-service deployment (`gateway`, `scanner`, `ai_rag`, `audit`, `client`) with internal `url` service bindings (`SCANNER_SVC_URL`, `AI_RAG_SVC_URL`, `AUDIT_SVC_URL`) and `/api/(.*)` / `/(.*)` rewrites.
+- [x] **Modular SOLID Multi-Role React Console** ([client/src/App.jsx](client/src/App.jsx), [client/src/components/](client/src/components/)): **Admin SOC Console** (Live `Users & KYC` directory, KPIs, Regulatory Compliance Posture tab, risk table + spike history, interactive SVG What-If Blast Radius simulator, 4-eyes task approvals/SLAs, RAG search, audit export/verifier, SRE Telemetry, AI Triage Agent, Security Settings) and **Customer KYC Portal** (DigiLocker pipeline, live IFSC/Penny-Drop verify, Message & Redact inspection, OCR document verification, MFA).
+- [x] **GitHub Actions CI** ([.github/workflows/test.yml](.github/workflows/test.yml)): SHA-256 repo checkout + `npm test` (`57` tests across `21` suites).
 - [x] **Zero-Trust Microservices & Neon Lakebase Postgres (`npm run start:micro`):** `gateway`, `scanner-svc`, `ai-rag-svc`, and `audit-svc` verified end-to-end against live Neon Postgres (`DATABASE_URL` + `DATABASE_URL_UNPOOLED` migrations) with HMAC service auth, HKDF AES-256-GCM `VaultToken`s, and `CircuitBreaker`s.
 - [x] **Live LLM Verification (Google Gemini):** `assist.js` (`POST /tasks/:id/draft`) and `agent.js` (`POST /agent/triage` `gemini-tool-loop`) verified live against `gemini-3.5-flash-lite` via [llmClient.js](llmClient.js) (`x-goog-api-key` header, zero raw PII).
 - [x] **Live Cloud Deployment:** Deployed on Render (`https://blastradius-kyc.onrender.com`) with multi-stage Docker build serving React Console + Express API over **Neon Lakebase Postgres**.
