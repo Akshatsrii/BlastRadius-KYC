@@ -190,19 +190,31 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 ## API Overview
 
+> **Routing Note:** All endpoints below are served both directly (`/...`) and under the `/api/...` prefix (used by Vite dev proxy and [vercel.json](vercel.json) rewrites to `gateway`).
+
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
-| `GET /health` | Public | Cache, queue, and policy-chunk telemetry |
-| `POST /login` | Public (rate-limited) | Constant-time Argon2id check + TOTP MFA → 1h JWT (`jti`, `iss`, `aud`) |
-| `GET /session` | `admin`, `scanner` | Current authenticated user, MFA status, and token expiration |
-| `POST /password/change` | `admin`, `scanner` | Password policy check + Argon2id rotation + immediate JWT revocation |
-| `POST /logout` | `admin`, `scanner` | Revoke current JWT `jti` immediately |
-| `POST /scan` | `scanner` | Sync scan, `Task.bulkWrite`, rescan verification, cache invalidation |
-| `POST /scan/redact` | `scanner`, `admin` | Zero-persistence in-memory PII redaction (`[REDACTED:TYPE]`) |
-| `POST /scan/async` | `scanner` | Enqueue scan on bounded `JobQueue` (`202 Accepted`) |
-| `POST /scan/image` | `scanner` | Sharp + Tesseract OCR scan on base64 image (raw text discarded) |
-| `GET /jobs/:id` | `scanner`, `admin` | Poll async scan job status |
-| `GET /risk` | `admin` | LRU-cached employee risk ranking (`X-Cache: HIT/MISS`) |
+| `GET /health` | Public | DB mode, Redis/LRU cache, queue, and policy-chunk telemetry |
+| `POST /otp/send` | Public (rate-limited) | Issue 6-digit HMAC OTP via Resend, Brevo, or Sandbox (`5m` TTL) |
+| `POST /register` | Public (rate-limited) | Self-register Customer (`role: 'user'`) with optional OTP verification |
+| `POST /login` | Public (rate-limited) | Argon2id + `portal` check + TOTP MFA → 1h JWT (`jti`, `iss`, `aud`) |
+| `GET /session` | `admin`, `user`, `scanner` | Current user profile, `fullName`, MFA status, and token expiration |
+| `POST /password/change` | `admin`, `user`, `scanner` | Strong password rotation + immediate JWT revocation |
+| `POST /logout` | `admin`, `user`, `scanner` | Revoke current JWT `jti` immediately across Redis/memory |
+| `GET /profile/me` | `user`, `scanner`, `admin` | Fetch authenticated user's masked KYC vault & DigiLocker status |
+| `POST /profile/verify` | `user`, `scanner`, `admin` | Live IFSC + penny-drop bank verify, name-match check & AES-256-GCM vault save |
+| `GET /banking/ifsc/:code` | `user`, `scanner`, `admin` | Resolve bank name, branch, city, and IMPS/NEFT/RTGS/UPI rails |
+| `GET /digilocker/status` | `user`, `scanner`, `admin` | DigiLocker PKCE verification state & partner/sandbox mode |
+| `POST /digilocker/authorize` | `user`, `scanner`, `admin` | Initialize 5m PKCE (`S256`) state in Redis/`otpStore` |
+| `GET /digilocker/callback` | Public OAuth Callback | Verify DigiLocker OAuth2 state, exchange code, and store masked docs |
+| `POST /digilocker/sandbox-verify` | `user`, `scanner`, `admin` | Consent-driven sandbox e-Aadhaar/PAN pull with Verhoeff & VaultTokens |
+| `GET /admin/users` | `admin` | Real-time customer directory merging Redis online presence & KYC status |
+| `POST /scan` | `user`, `scanner` | Sync exposure scan (server-locked to `req.user.username` for `role: 'user'`) |
+| `POST /scan/redact` | `user`, `scanner`, `admin` | Zero-persistence in-memory PII redaction (`[REDACTED:TYPE]`) |
+| `POST /scan/async` | `user`, `scanner` | Enqueue scan on bounded `JobQueue` (`202 Accepted`) |
+| `POST /scan/image` | `user`, `scanner` | Sharp + Tesseract OCR scan on base64 image (raw bytes/text discarded) |
+| `GET /jobs/:id` | `user`, `scanner`, `admin` | Poll async scan job status |
+| `GET /risk` | `admin` | Redis/LRU-cached account risk ranking (`X-Cache: HIT \| MISS`) |
 | `GET /risk/:employeeId/history` | `admin` | Chronological scan timeline, risk delta & spike detection |
 | `GET /blast-radius/:employeeId` | `admin` | BFS shortest-path downstream exposure analysis |
 | `POST /blast-radius/:employeeId/simulate` | `admin` | What-If edge-cut blast reduction simulator + optimal cut ranking |
@@ -214,8 +226,8 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | `POST /tasks/:id/approve` | `admin` | Approve pending task (verified on next clean rescan) |
 | `POST /tasks/:id/co-approve` | `admin` | 4-eyes second-admin co-approval (blocks same admin with `409`) |
 | `POST /tasks/:id/reject` | `admin` | Reject false positive / accept risk with reason |
-| `POST /tasks/:id/draft` | `admin` | Draft reminder with Claude + Policy RAG citations |
-| `POST /rag/query` | `admin`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
+| `POST /tasks/:id/draft` | `admin` | Draft reminder with Gemini/Claude + Policy RAG citations |
+| `POST /rag/query` | `admin`, `user`, `scanner` | Hybrid BM25 + TF-IDF policy retrieval |
 | `GET /audit/verify` | `admin` | Verify HMAC sequential hash chain |
 | `GET /audit/proof` | `admin` | Return SHA-256 Merkle ledger root & head sequence anchor |
 | `GET /audit/alerts` | `admin` | Detect `401`/`403` spikes, `5xx` errors, and chain tampering |
@@ -230,49 +242,47 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 
 ```text
 BlastRadius/
-├── agent.js             # Bounded ReAct security triage AI agent (Anthropic tool loop + fallback)
-├── agent.test.js        # Deterministic & mocked multi-turn tool-calling agent tests
-├── app.js               # Composition root wiring middleware, services, routers, telemetry
-├── app.test.js          # Auth, RBAC, cache, RAG, OCR, blast-radius, metrics, history tests
-├── audit.js             # Serialized HMAC hash-chain writer (seq + E11000 retry) & verifier
-├── audit.test.js        # Hash-chain verification, tamper, gap, and race-retry tests
-├── assist.js            # Anthropic reminder draft helper (counts + citations only)
-├── bench.js             # Scanner throughput and LRU cache lookup benchmark
-├── cache.js             # O(1) TTL LRU cache with prefix invalidation
-├── cache.test.js        # LRU eviction, TTL expiry, and invalidation tests
-├── demo.js              # End-to-end flow script (scan -> approve -> clean/dirty rescan -> audit)
-├── entropy.js           # Shannon entropy calculator for high-randomness secret detection
-├── evaluate.js          # Randomized synthetic precision/recall evaluator
-├── evalset.js           # Precision/recall runner for labeled JSON test sets
-├── evalset.json         # 18-case starter synthetic set (replace with 30+ unseen cases)
-├── fixes.js             # Deterministic finding-to-action mapping
-├── graph.js             # Adjacency-list + BFS Blast Radius reachability engine
-├── graph.test.js        # BFS shortest-path, hop-decay, cycle, and fallback topology tests
-├── mcp-server.js        # Official stdio MCP server exposing 6 BlastRadius tools
-├── mcp.test.js          # MCP tool handler & zero-PII tests
-├── metrics.js           # Bounded circular ring-buffer p50/p95/p99 latency & Prometheus exporter
-├── metrics.test.js      # Ring-buffer percentile, Prometheus, and Shannon entropy tests
-├── ocr.js               # Sharp + Tesseract.js OCR prototype & buffer scanner
-├── queue.js             # Bounded in-process async worker queue with backpressure
-├── rag.js               # Hybrid BM25 + TF-IDF Cosine policy retriever
-├── rag.test.js          # Policy RAG ranking tests
-├── scanner.js           # Verhoeff Aadhaar, Luhn Card, PAN, Phone, IFSC, Password & Secret detectors
-├── scanner.test.js      # Scanner unit tests
-├── security.test.js     # AppSec regression tests (revocation, DLP, DoS, CWE-1236, alerts)
-├── seed.js              # CLI user seeder (Argon2id hashes)
-├── server.js            # Entrypoint with graceful SIGINT/SIGTERM shutdown
+├── app.js               # Monolith Express composition root (Render / local server)
+├── server.js            # Startup entrypoint running Neon SQL migrations + graceful shutdown
+├── vercel.json          # Vercel Multi-Service config (gateway, scanner, ai_rag, audit, client)
+├── redisStore.js        # Dual-mode Redis + O(1) LruCache store (risk cache, OTP, presence, JWT revocation)
+├── db/                  # Neon Postgres pool, migrations (001–003), & pgRepositories.js
+├── microservices/       # gateway/, scanner-svc/, ai-rag-svc/, audit-svc/ (Vercel & Docker ready)
+├── packages/shared/     # Zero-trust HMAC serviceAuth.js & CircuitBreaker.js
+├── routes/              # auth.js, profile.js, digilocker.js, scan.js, risk.js, tasks.js, rag.js, audit.js, agent.js
+├── services/            # bankVerification.js, digilockerService.js, otpService.js, scanService.js
+├── security/            # cryptoVault.js (HKDF AES-256-GCM), piiGuard.js, totp.js (RFC-6238)
 ├── middleware/          # auth.js (JWT + RBAC + revocation), security.js (CSP, timing, limiters)
-├── routes/              # auth.js, scan.js, risk.js, tasks.js, rag.js, audit.js, agent.js
-├── security/            # piiGuard.js (outbound PII DLP firewall & prompt-injection filter)
-├── services/            # scanService.js (Task.bulkWrite, rescan state machine, cache invalidation)
-├── policies/
-│   └── kyc-retention.md # 10 Indian banking KYC, PCI-DSS & secret hygiene policy clauses
-├── models/              # Mongoose schemas: AccessEdge.js, Audit.js, Scan.js, Task.js, User.js
-├── client/              # Modular Vite + React console (App.jsx, BlastGraph.jsx, components/*)
-├── Dockerfile           # Node 22 container image
-├── docker-compose.yml   # API + MongoDB 7 compose config
-└── .github/workflows/   # CI workflow (test.yml)
+├── models/              # Mongoose schemas: User, UserProfile, VaultToken, Scan, Task, Audit, AccessEdge
+├── policies/            # kyc-retention.md (structured Indian banking compliance clauses)
+├── client/              # Modular Vite + React console (App.jsx, UserPortal, AdminConsole, BlastGraph)
+├── agent.js / assist.js / llmClient.js  # ReAct Triage Agent & Gemini/Anthropic zero-PII adapters
+├── graph.js / rag.js / compliance.js    # BFS Blast Radius, Hybrid RAG & regulatory posture engine
+├── scanner.js / ocr.js / entropy.js     # Verhoeff Aadhaar, Luhn Card, PAN, IFSC & Tesseract/Sharp OCR
+├── audit.js / cache.js / queue.js / metrics.js / mcp-server.js
+├── Dockerfile / docker-compose.yml / docker-compose.microservices.yml
+└── *.test.js            # 21 Node test suites covering all 57 tests
 ```
+
+---
+
+## Environment Variables & Cloud Deployment
+
+Copy [.env.example](.env.example) to `.env` for local runs, or set these in **Render** / **Vercel Project Settings**:
+
+| Variable | Required | Purpose |
+| :--- | :--- | :--- |
+| `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | Postgres mode | Neon Lakebase Postgres connection strings (omit to use `MONGO_URI`) |
+| `JWT_SECRET`, `AUDIT_KEY`, `VAULT_KEY`, `SERVICE_HMAC_SECRET` | **Yes** | Distinct 32+ character secrets for JWTs, audit chain, AES-256-GCM vault & internal HMAC |
+| `REDIS_URL` | Optional | Managed Redis (e.g., Upstash) for presence, OTP & cache; defaults to in-memory `LruCache` |
+| `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | Optional | Enables AI triage/drafting via Gemini (`gemini-3.5-flash-lite`) or Claude |
+| `RESEND_API_KEY` or `BREVO_API_KEY` | Optional | Free-tier Email OTP delivery (`3,000/mo` Resend or `300/day` Brevo); falls back to sandbox |
+| `DIGILOCKER_CLIENT_ID`, `_SECRET`, `_REDIRECT_URI` | Optional | Official DigiLocker/MeriPehchaan OAuth2 PKCE; falls back to `sandbox-digilocker` |
+| `BANK_VERIFY_API_URL`, `BANK_VERIFY_API_KEY` | Optional | Live Penny-Drop webhook; IFSC lookup calls `https://ifsc.razorpay.com` automatically |
+
+### Vercel Multi-Service Architecture ([vercel.json](vercel.json))
+- **Public Services:** `client` (`client/`, rewritten on `/(.*)`) and `gateway` (`microservices/gateway/`, rewritten on `/api/(.*)`).
+- **Internal Services (private, unreachable publicly):** `scanner` (`SCANNER_SVC_URL`), `ai_rag` (`AI_RAG_SVC_URL`), and `audit` (`AUDIT_SVC_URL`), injected automatically into `gateway` as runtime URL bindings with HMAC-SHA256 request signing.
 
 ---
 
@@ -281,27 +291,15 @@ BlastRadius/
 ```bash
 npm install
 cd client && npm install && cd ..
-cp .env.example .env   # set separate 32+ char JWT_SECRET, AUDIT_KEY, VAULT_KEY, plus DATABASE_URL / MONGO_URI & optional REDIS_URL
-npm test               # runs 57 tests across 21 suites
-node seed.js <admin_username> <StrongAdminPass!23> admin
-npm start              # single-process server (or deploy via vercel.json multi-service gateway)
-# OR boot all 4 zero-trust microservices locally:
+cp .env.example .env
+npm test                                   # runs 57 tests across 21 suites
+node seed.js <admin_user> <StrongPass!23> admin
+npm start                                  # monolith server + Neon auto-migrations
+# OR run all 4 microservices locally:
 npm run start:micro
 ```
 
-Start the React security console in a second terminal:
-
-```bash
-cd client && npm run dev
-```
-
-Run the stdio MCP server (for MCP clients like Claude Desktop / Cursor / Antigravity):
-
-```bash
-npm run mcp
-```
-
-Example MCP client configuration:
+Start the Vite dev server in a second terminal (`cd client && npm run dev`, proxying `/api/*` to `:3000`), or run the stdio MCP server (`npm run mcp`).
 
 ```json
 {
@@ -323,14 +321,15 @@ Example MCP client configuration:
 
 | Code | Meaning |
 | :--- | :--- |
-| `400` | Invalid request body, query, or malformed 24-hex ObjectId |
-| `401` | Missing, expired, or invalid JWT (`HS256`) |
-| `403` | Authenticated user lacks required role (`admin` vs `user`) or wrong portal |
-| `404` | Task or async scan job ID not found |
-| `429` | Login rate-limit exceeded or async `JobQueue` backpressure active |
-| `503` | `ANTHROPIC_API_KEY` not configured for `/tasks/:id/draft` |
+| `400` | Invalid request body, IFSC/Aadhaar/PAN format, or ID |
+| `401` | Missing, expired, or revoked JWT (`HS256`) or invalid TOTP/credentials |
+| `403` | Insufficient role (`admin` vs `user`) or cross-portal sign-in blocked |
+| `404` | Task, profile, or async scan job ID not found |
+| `423` | Account locked (`15m`) after 5 failed password attempts |
+| `429` | Rate limit exceeded or bounded `JobQueue` backpressure active |
+| `503` | LLM key unset for `/tasks/:id/draft` or microservice circuit breaker open |
 
-Or run the end-to-end synthetic flow script against a running server + MongoDB:
+Run the synthetic end-to-end verification flow against a local server:
 
 ```bash
 node demo.js
