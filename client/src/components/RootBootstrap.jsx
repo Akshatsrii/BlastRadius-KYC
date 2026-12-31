@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { apiUrl } from '../api';
 import App from '../App.jsx';
+import ErrorBoundary from './ErrorBoundary.jsx';
 
 export default function RootBootstrap() {
   const envKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || '';
@@ -34,19 +35,25 @@ export default function RootBootstrap() {
 
   if (!state.ready) {
     return (
-      <div className="login-page" style={{ display: 'grid', placeItems: 'center', color: '#fff' }}>
-        Loading BlastRadius KYC...
+      <div className="login-page" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
+        <div className="boot-loader-card" role="status" aria-live="polite">
+          <div className="boot-spinner" aria-hidden="true" />
+          <strong>Initializing BlastRadius KYC</strong>
+          <span>Checking Redis, OTP delivery &amp; SSO configuration...</span>
+        </div>
       </div>
     );
   }
 
-  if (state.clerkKey) {
-    return (
-      <ClerkProvider publishableKey={state.clerkKey} afterSignOutUrl="/">
-        <App clerkEnabled otpChannelHint={state.otpChannel} />
-      </ClerkProvider>
-    );
-  }
-
-  return <App clerkEnabled={false} otpChannelHint={state.otpChannel} />;
+  return (
+    <ErrorBoundary>
+      {state.clerkKey ? (
+        <ClerkProvider publishableKey={state.clerkKey} afterSignOutUrl="/">
+          <App clerkEnabled otpChannelHint={state.otpChannel} />
+        </ClerkProvider>
+      ) : (
+        <App clerkEnabled={false} otpChannelHint={state.otpChannel} />
+      )}
+    </ErrorBoundary>
+  );
 }

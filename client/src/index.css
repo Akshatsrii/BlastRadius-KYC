@@ -3360,3 +3360,45 @@ textarea:focus-visible {
   color: #047857;
   border: 1px solid #a7f3d0;
 }
+
+.boot-loader-card,
+.error-boundary-card {
+  width: min(420px, 100%);
+  padding: 28px 30px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: #0f172a;
+}
+
+.boot-loader-card span,
+.error-boundary-card p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.error-boundary-card h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.boot-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #fed7aa;
+  border-top-color: #f97316;
+  animation: br-spin 0.8s linear infinite;
+}
+
+@keyframes br-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
