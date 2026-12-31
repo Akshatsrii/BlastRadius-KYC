@@ -45,7 +45,13 @@ async function resolveClerkIdentity(rawToken, customVerifier) {
     err.status = 503;
     throw err;
   }
-  const claims = await verifyClerkJwt(rawToken, { secretKey });
+  const jwtKey = process.env.CLERK_JWT_KEY
+    ? process.env.CLERK_JWT_KEY.replace(/\\n/g, '\n')
+    : undefined;
+  const claims = await verifyClerkJwt(rawToken, {
+    secretKey,
+    ...(jwtKey ? { jwtKey } : {}),
+  });
   const clerk = createClerkClient({ secretKey });
   const clerkUser = await clerk.users.getUser(claims.sub);
   const primaryEmailObj =

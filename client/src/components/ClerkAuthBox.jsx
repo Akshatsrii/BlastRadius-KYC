@@ -20,6 +20,7 @@ export function ClerkSessionBridge({ onBindSignOut }) {
  */
 export default function ClerkAuthBox({ onExchange, onError, disabled }) {
   const { isSignedIn, getToken } = useAuth();
+  const { signOut } = useClerk();
   const exchangedRef = useRef(false);
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export default function ClerkAuthBox({ onExchange, onError, disabled }) {
         }
       } catch (err) {
         exchangedRef.current = false;
+        await signOut().catch(() => {});
         if (active) onError?.(err.message || 'Clerk authentication exchange failed');
       }
     })();
@@ -46,7 +48,7 @@ export default function ClerkAuthBox({ onExchange, onError, disabled }) {
     return () => {
       active = false;
     };
-  }, [isSignedIn, getToken, onExchange, onError]);
+  }, [isSignedIn, getToken, signOut, onExchange, onError]);
 
   return (
     <div className="clerk-auth-box">

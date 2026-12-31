@@ -20,7 +20,7 @@ export default function RootBootstrap() {
         if (!active) return;
         setState({
           ready: true,
-          clerkKey: envKey || cfg?.clerkPublishableKey || '',
+          clerkKey: cfg ? (cfg.clerkEnabled ? cfg.clerkPublishableKey || envKey : '') : envKey,
           otpChannel: cfg?.otpChannel || 'demo-sandbox',
         });
       })
