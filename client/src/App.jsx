@@ -54,7 +54,22 @@ export default function App({ clerkEnabled = false, otpChannelHint = 'demo-sandb
   const [edgeRecords, setEdgeRecords] = useState('1500');
 
   const [error, setError] = useState('');
+  const [digiNotice, setDigiNotice] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('digilocker') === 'verified'
+      ? 'DigiLocker e-KYC verification completed. Sign in to view your updated KYC profile.'
+      : '';
+  });
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!digiNotice || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('digilocker')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [digiNotice]);
 
   async function loadAdminData(token, statusFilter = taskStatus) {
     const [riskRes, taskRes, compRes, verifyRes, proofRes, logsRes, alertsRes, healthRes, metricsRes, usersRes] =
@@ -803,6 +818,20 @@ export default function App({ clerkEnabled = false, otpChannelHint = 'demo-sandb
                   : 'Security Officer? Open Admin Portal →'}
               </button>
             </div>
+
+            {digiNotice && portalMode === 'customer' && (
+              <div className="digi-redirect-banner" role="status">
+                <span>{digiNotice}</span>
+                <button
+                  type="button"
+                  className="digi-redirect-close"
+                  aria-label="Dismiss DigiLocker notice"
+                  onClick={() => setDigiNotice('')}
+                >
+                  ×
+                </button>
+              </div>
+            )}
 
             {error && <p className="error" role="alert">{error}</p>}
 
