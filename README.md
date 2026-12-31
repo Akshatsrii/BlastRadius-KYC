@@ -195,9 +195,12 @@ Each hop computes shortest paths, total exposed customer records, and a hop-deca
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET /health` | Public | DB mode, Redis/LRU cache, queue, and policy-chunk telemetry |
-| `POST /otp/send` | Public (rate-limited) | Issue 6-digit HMAC OTP via Resend, Brevo, or Sandbox (`5m` TTL) |
+| `GET /auth/config` | Public | Returns active OTP delivery channel and runtime Clerk SSO config |
+| `POST /otp/send` | Public (rate-limited) | Issue 6-digit HMAC OTP via Gmail/SMTP, Brevo, Resend, or Sandbox (`5m` TTL) |
 | `POST /register` | Public (rate-limited) | Self-register Customer (`role: 'user'`) with optional OTP verification |
 | `POST /login` | Public (rate-limited) | Argon2id + `portal` check + TOTP MFA → 1h JWT (`jti`, `iss`, `aud`) |
+| `POST /auth/otp/login` | Public (rate-limited) | Passwordless Customer sign-in via verified Email OTP |
+| `POST /auth/clerk/exchange` | Public (rate-limited) | Verify Clerk Google/Email JWT (`@clerk/backend`) and mint internal customer JWT |
 | `GET /session` | `admin`, `user`, `scanner` | Current user profile, `fullName`, MFA status, and token expiration |
 | `POST /password/change` | `admin`, `user`, `scanner` | Strong password rotation + immediate JWT revocation |
 | `POST /logout` | `admin`, `user`, `scanner` | Revoke current JWT `jti` immediately across Redis/memory |
@@ -276,7 +279,9 @@ Copy [.env.example](.env.example) to `.env` for local runs, or set these in **Re
 | `JWT_SECRET`, `AUDIT_KEY`, `VAULT_KEY`, `SERVICE_HMAC_SECRET` | **Yes** | Distinct 32+ character secrets for JWTs, audit chain, AES-256-GCM vault & internal HMAC |
 | `REDIS_URL` | Optional | Managed Redis (e.g., Upstash) for presence, OTP & cache; defaults to in-memory `LruCache` |
 | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | Optional | Enables AI triage/drafting via Gemini (`gemini-3.5-flash-lite`) or Claude |
-| `RESEND_API_KEY` or `BREVO_API_KEY` | Optional | Free-tier Email OTP delivery (`3,000/mo` Resend or `300/day` Brevo); falls back to sandbox |
+| `RESEND_API_KEY` or `BREVO_API_KEY` | Optional | REST API Email OTP (`3,000/mo` Resend or `300/day` Brevo) |
+| `GMAIL_USER` / `GMAIL_APP_PASSWORD` (or `SMTP_*`) | Optional | Real SMTP Email OTP via Nodemailer (works immediately with any Gmail App Password) |
+| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Optional | Enables Google OAuth + Email auth in Customer Portal via Clerk + `/auth/clerk/exchange` |
 | `DIGILOCKER_CLIENT_ID`, `_SECRET`, `_REDIRECT_URI` | Optional | Official DigiLocker/MeriPehchaan OAuth2 PKCE; falls back to `sandbox-digilocker` |
 | `BANK_VERIFY_API_URL`, `BANK_VERIFY_API_KEY` | Optional | Live Penny-Drop webhook; IFSC lookup calls `https://ifsc.razorpay.com` automatically |
 

@@ -24,6 +24,9 @@ function createInMemoryModels() {
 
   const User = {
     async findOne(query = {}) {
+      if (query.email) {
+        return users.find((u) => (u.email || '').toLowerCase() === String(query.email).toLowerCase()) || null;
+      }
       if (query.username) {
         return users.find((u) => u.username === query.username) || null;
       }
@@ -426,5 +429,154 @@ test('DigiLocker PKCE flow, live IFSC bank check, and cross-name-match verificat
     else process.env.DISABLE_REMOTE_IFSC = prevIfscFlag;
     await app.locals.closeStores();
     server.close();
+  }
+});
+
+test('Nodemailer SMTP OTP service, passwordless /auth/otp/login, and Clerk SSO exchange', async () => {
+  const { createOtpService } = require('./services/otpService');
+  const prevGmailUser = process.env.GMAIL_USER;
+  const prevGmailPass = process.env.GMAIL_APP_PASSWORD;
+  const prevClerkPk = process.env.CLERK_PUBLISHABLE_KEY;
+  process.env.GMAIL_USER = 'kyc-alerts@gmail.com';
+  process.env.GMAIL_APP_PASSWORD = 'abcd-efgh-ijkl-mnop';
+  process.env.CLERK_PUBLISHABLE_KEY = 'pk_test_example';
+
+  try {
+    // 1. Unit test Nodemailer SMTP OTP delivery without leaking previewOtp
+    const sentEmails = [];
+    const stores = createRedisBackedStores({ redisUrl: '' });
+    try {
+      const otpSvc = createOtpService({
+        otpStore: stores.otpStore,
+        secret,
+        createTransport: () => ({
+          async sendMail(mail) {
+            sentEmails.push(mail);
+            return { messageId: 'msg-1' };
+          },
+        }),
+      });
+      assert.strictEqual(otpSvc.getActiveChannel(), 'smtp-email');
+      const issued = await otpSvc.issueOtp({ identifier: 'meera@bank.in', purpose: 'login' });
+      assert.strictEqual(issued.channel, 'smtp-email');
+      assert.strictEqual(issued.previewOtp, undefined);
+      assert.strictEqual(sentEmails.length, 1);
+      const codeMatch = sentEmails[0].text.match(/\b(\d{6})\b/);
+      assert.ok(codeMatch);
+
+      const check = await otpSvc.verifyOtp({
+        identifier: 'meera@bank.in',
+        purpose: 'login',
+        code: codeMatch[1],
+      });
+      assert.strictEqual(check.ok, true);
+    } finally {
+      await stores.close();
+    }
+
+    // 2. Integration test /auth/config, /auth/otp/login (sandbox mode), and /auth/clerk/exchange
+    delete process.env.GMAIL_USER;
+    delete process.env.GMAIL_APP_PASSWORD;
+
+    const models = createInMemoryModels();
+    await models.User.create({
+      username: 'admin.boss',
+      email: 'admin@bank.in',
+      role: 'admin',
+      passwordHash: 'unused-for-test',
+    });
+    await models.User.create({
+      username: 'meera.rao',
+      fullName: 'Meera Rao',
+      email: 'meera@bank.in',
+      role: 'user',
+      passwordHash: 'unused-for-test',
+    });
+
+    const app = createApp(secret, auditKey, {
+      models,
+      redisUrl: '',
+      verifyClerkSession: async (token) => {
+        if (token === 'clerk-google-user') {
+          return {
+            clerkUserId: 'user_clerk_123',
+            email: 'ananya.google@gmail.com',
+            emailVerified: true,
+            fullName: 'Ananya Iyer',
+            preferredUsername: 'ananya.iyer',
+          };
+        }
+        if (token === 'clerk-admin-email') {
+          return {
+            clerkUserId: 'user_clerk_admin',
+            email: 'admin@bank.in',
+            emailVerified: true,
+            fullName: 'Admin Attempt',
+            preferredUsername: 'admin.boss',
+          };
+        }
+        throw new Error('Invalid Clerk token');
+      },
+    });
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      const cfg = await (await fetch(`${base}/auth/config`)).json();
+      assert.strictEqual(cfg.clerkEnabled, true);
+      assert.strictEqual(cfg.clerkPublishableKey, 'pk_test_example');
+
+      // Send login OTP and complete passwordless email OTP login
+      const otpRes = await (
+        await fetch(`${base}/otp/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'meera@bank.in', purpose: 'login' }),
+        })
+      ).json();
+      assert.match(otpRes.previewOtp, /^\d{6}$/);
+
+      const otpLogin = await fetch(`${base}/auth/otp/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'meera@bank.in', otp: otpRes.previewOtp }),
+      });
+      assert.strictEqual(otpLogin.status, 200);
+      const otpLoginData = await otpLogin.json();
+      assert.strictEqual(otpLoginData.username, 'meera.rao');
+      assert.strictEqual(otpLoginData.authProvider, 'email-otp');
+      assert.ok(otpLoginData.token);
+
+      // Clerk Google/Email token exchange creates verified customer & mints internal JWT
+      const clerkOk = await fetch(`${base}/auth/clerk/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'clerk-google-user' }),
+      });
+      assert.strictEqual(clerkOk.status, 200);
+      const clerkData = await clerkOk.json();
+      assert.strictEqual(clerkData.role, 'user');
+      assert.strictEqual(clerkData.fullName, 'Ananya Iyer');
+      assert.strictEqual(clerkData.authProvider, 'clerk');
+      assert.strictEqual(clerkData.emailVerified, true);
+
+      // Clerk exchange cannot bypass Admin Portal isolation
+      const clerkAdminBlocked = await fetch(`${base}/auth/clerk/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'clerk-admin-email' }),
+      });
+      assert.strictEqual(clerkAdminBlocked.status, 403);
+    } finally {
+      await app.locals.closeStores();
+      server.close();
+    }
+  } finally {
+    if (prevGmailUser === undefined) delete process.env.GMAIL_USER;
+    else process.env.GMAIL_USER = prevGmailUser;
+    if (prevGmailPass === undefined) delete process.env.GMAIL_APP_PASSWORD;
+    else process.env.GMAIL_APP_PASSWORD = prevGmailPass;
+    if (prevClerkPk === undefined) delete process.env.CLERK_PUBLISHABLE_KEY;
+    else process.env.CLERK_PUBLISHABLE_KEY = prevClerkPk;
   }
 });

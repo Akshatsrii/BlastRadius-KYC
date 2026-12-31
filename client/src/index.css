@@ -3299,3 +3299,64 @@ textarea:focus-visible {
   border-color: #0f172a;
   color: #fff;
 }
+
+.clerk-auth-box {
+  display: grid;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.clerk-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.clerk-btn-row {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 8px;
+}
+
+.login-card-panel .clerk-oauth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.login-card-panel .clerk-oauth-btn:hover:not(:disabled) {
+  border-color: #f97316;
+  background: #fff7ed;
+}
+
+.login-card-panel .clerk-oauth-btn.secondary {
+  background: #f8fafc;
+}
+
+.otp-channel-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}

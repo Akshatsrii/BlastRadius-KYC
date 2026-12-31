@@ -1,12 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from './api';
 import UserPortal from './components/UserPortal';
 import AdminConsole from './components/AdminConsole';
+import ClerkAuthBox, { ClerkSessionBridge } from './components/ClerkAuthBox';
 
-export default function App() {
+const OTP_CHANNEL_LABELS = {
+  'smtp-email': 'Gmail / SMTP Live',
+  'brevo-email': 'Brevo Email Live',
+  'resend-email': 'Resend Email Live',
+  'demo-sandbox': 'Sandbox Preview',
+};
+
+export default function App({ clerkEnabled = false, otpChannelHint = 'demo-sandbox' }) {
   const [auth, setAuth] = useState(null); // { token, role, username, fullName }
+  const clerkSignOutRef = useRef(null);
   const [portalMode, setPortalMode] = useState('customer'); // 'customer' | 'admin'
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'otp' | 'register'
   const [regFullName, setRegFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regOtp, setRegOtp] = useState('');
@@ -104,7 +113,7 @@ export default function App() {
     }
   }
 
-  async function handleSendOtp() {
+  async function handleSendOtp(purpose = 'register') {
     const email = regEmail.trim();
     if (!email) {
       setError('Enter your email address before requesting a verification OTP.');
@@ -115,7 +124,7 @@ export default function App() {
     try {
       const { data } = await apiRequest('/otp/send', '', {
         method: 'POST',
-        body: JSON.stringify({ email, purpose: 'register' }),
+        body: JSON.stringify({ email, purpose }),
       });
       setOtpPreview(data);
     } catch (err) {
@@ -124,6 +133,39 @@ export default function App() {
       setOtpSending(false);
     }
   }
+
+  function handleOtpLogin(e) {
+    e.preventDefault();
+    const email = regEmail.trim();
+    const otp = regOtp.trim();
+    runAction(async () => {
+      const { data } = await apiRequest('/auth/otp/login', '', {
+        method: 'POST',
+        body: JSON.stringify({ email, otp }),
+      });
+      setOtpPreview(null);
+      setRegOtp('');
+      setAuth(data);
+    });
+  }
+
+  const handleClerkExchange = useCallback(async (clerkToken) => {
+    setError('');
+    setLoading(true);
+    try {
+      const { data } = await apiRequest('/auth/clerk/exchange', '', {
+        method: 'POST',
+        body: JSON.stringify({ token: clerkToken }),
+      });
+      setAuth(data);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handleBindClerkSignOut = useCallback((fn) => {
+    clerkSignOutRef.current = fn;
+  }, []);
 
   function handleRegister(e) {
     e.preventDefault();
@@ -177,6 +219,13 @@ export default function App() {
         await apiRequest('/logout', auth.token, { method: 'POST' });
       } catch {
         // clear local session even if token already expired
+      }
+    }
+    if (clerkSignOutRef.current) {
+      try {
+        await clerkSignOutRef.current();
+      } catch {
+        // ignore Clerk signOut cleanup errors
       }
     }
     setAuth(null);
@@ -443,8 +492,15 @@ export default function App() {
 
           <form
             className="login-card-panel"
-            onSubmit={portalMode === 'customer' && authMode === 'register' ? handleRegister : handleLogin}
+            onSubmit={
+              portalMode === 'customer' && authMode === 'register'
+                ? handleRegister
+                : portalMode === 'customer' && authMode === 'otp'
+                  ? handleOtpLogin
+                  : handleLogin
+            }
           >
+            {clerkEnabled && <ClerkSessionBridge onBindSignOut={handleBindClerkSignOut} />}
             <div className="login-card-head">
               <img src="/assets/logo-b.png" alt="BlastRadius logo" className="login-card-logo" />
               <h1 className="login-card-title">
@@ -463,7 +519,12 @@ export default function App() {
                   Restricted Admin Portal
                 </div>
               ) : (
-                <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+                <div
+                  className="auth-mode-tabs"
+                  style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
+                  role="tablist"
+                  aria-label="Authentication mode"
+                >
                   <button
                     type="button"
                     role="tab"
@@ -471,10 +532,25 @@ export default function App() {
                     className={authMode === 'login' ? 'active' : ''}
                     onClick={() => {
                       setAuthMode('login');
+                      setOtpPreview(null);
                       setError('');
                     }}
                   >
-                    Sign In
+                    Password
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === 'otp'}
+                    className={authMode === 'otp' ? 'active' : ''}
+                    onClick={() => {
+                      setAuthMode('otp');
+                      setMfaChallenge(false);
+                      setOtpPreview(null);
+                      setError('');
+                    }}
+                  >
+                    Email OTP
                   </button>
                   <button
                     type="button"
@@ -484,10 +560,11 @@ export default function App() {
                     onClick={() => {
                       setAuthMode('register');
                       setMfaChallenge(false);
+                      setOtpPreview(null);
                       setError('');
                     }}
                   >
-                    Create Account
+                    Sign Up
                   </button>
                 </div>
               )}
@@ -503,29 +580,34 @@ export default function App() {
               </div>
             </div>
 
-            {portalMode === 'customer' && authMode === 'register' && (
+            {portalMode === 'customer' && (authMode === 'register' || authMode === 'otp') && (
               <>
-                <div className="login-field">
-                  <label htmlFor="reg-fullname" className="login-field-label">
-                    Full Legal Name
-                  </label>
-                  <div className="login-input-wrap">
-                    <input
-                      id="reg-fullname"
-                      name="fullName"
-                      value={regFullName}
-                      onChange={(e) => setRegFullName(e.target.value)}
-                      placeholder="e.g. Aarav Sharma"
-                      autoComplete="name"
-                      style={{ paddingLeft: 14 }}
-                      required
-                    />
+                {authMode === 'register' && (
+                  <div className="login-field">
+                    <label htmlFor="reg-fullname" className="login-field-label">
+                      Full Legal Name
+                    </label>
+                    <div className="login-input-wrap">
+                      <input
+                        id="reg-fullname"
+                        name="fullName"
+                        value={regFullName}
+                        onChange={(e) => setRegFullName(e.target.value)}
+                        placeholder="e.g. Aarav Sharma"
+                        autoComplete="name"
+                        style={{ paddingLeft: 14 }}
+                        required
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="login-field">
                   <label htmlFor="reg-email" className="login-field-label">
-                    Email Address (OTP Verification)
+                    Email Address
+                    <span className="otp-channel-pill">
+                      {OTP_CHANNEL_LABELS[otpChannelHint] || otpChannelHint}
+                    </span>
                   </label>
                   <div className="otp-inline-row">
                     <input
@@ -541,27 +623,35 @@ export default function App() {
                     <button
                       type="button"
                       className="otp-send-btn"
-                      onClick={handleSendOtp}
+                      onClick={() => handleSendOtp(authMode === 'otp' ? 'login' : 'register')}
                       disabled={otpSending}
                     >
-                      {otpSending ? 'Sending...' : 'Send Free OTP'}
+                      {otpSending ? 'Sending...' : 'Send Email OTP'}
                     </button>
                   </div>
-                  {otpPreview && (
+                  {(otpPreview || authMode === 'otp') && (
                     <div className="otp-preview-box">
                       <span>
-                        Channel: <b>{otpPreview.channel}</b> (valid {Math.round((otpPreview.expiresInSec || 300) / 60)}m)
-                        {otpPreview.previewOtp && (
-                          <> &bull; Sandbox OTP: <code>{otpPreview.previewOtp}</code></>
+                        {otpPreview ? (
+                          <>
+                            Sent via <b>{OTP_CHANNEL_LABELS[otpPreview.channel] || otpPreview.channel}</b> (valid{' '}
+                            {Math.round((otpPreview.expiresInSec || 300) / 60)}m)
+                            {otpPreview.previewOtp && (
+                              <> &bull; Sandbox OTP: <code>{otpPreview.previewOtp}</code></>
+                            )}
+                          </>
+                        ) : (
+                          'Click "Send Email OTP" to receive a 6-digit login code in your email.'
                         )}
                       </span>
                       <input
                         aria-label="Email verification OTP"
                         value={regOtp}
                         onChange={(e) => setRegOtp(e.target.value)}
-                        placeholder="Enter 6-digit OTP"
+                        placeholder="Enter 6-digit Email OTP"
                         inputMode="numeric"
                         maxLength={6}
+                        required={authMode === 'otp'}
                       />
                     </div>
                   )}
@@ -569,72 +659,76 @@ export default function App() {
               </>
             )}
 
-            <div className="login-field">
-              <label htmlFor="login-username" className="login-field-label">
-                <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
-                  <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
-                </svg>
-                Username
-              </label>
-              <div className="login-input-wrap">
-                <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
-                  <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
-                </svg>
-                <input
-                  id="login-username"
-                  name="username"
-                  value={loginUser}
-                  onChange={(e) => setLoginUser(e.target.value)}
-                  placeholder="Enter username"
-                  autoComplete="username"
-                  required
-                />
-              </div>
-            </div>
+            {(portalMode === 'admin' || authMode !== 'otp') && (
+              <>
+                <div className="login-field">
+                  <label htmlFor="login-username" className="login-field-label">
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
+                      <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
+                    </svg>
+                    Username
+                  </label>
+                  <div className="login-input-wrap">
+                    <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
+                      <path d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7a6 6 0 1 1 12 0H4Z" />
+                    </svg>
+                    <input
+                      id="login-username"
+                      name="username"
+                      value={loginUser}
+                      onChange={(e) => setLoginUser(e.target.value)}
+                      placeholder="Enter username"
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
+                </div>
 
-            <div className="login-field">
-              <label htmlFor="login-password" className="login-field-label">
-                <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
-                  <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
-                </svg>
-                Password
-              </label>
-              <div className="login-input-wrap">
-                <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
-                  <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
-                </svg>
-                <input
-                  id="login-password"
-                  name="password"
-                  type={showPass ? 'text' : 'password'}
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  placeholder="Enter password"
-                  autoComplete="current-password"
-                  required
-                />
-                <button
-                  type="button"
-                  className="login-eye-btn"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? 'Hide password' : 'Show password'}
-                  title={showPass ? 'Hide password' : 'Show password'}
-                >
-                  {showPass ? (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
-                      <circle cx="12" cy="12" r="2.8" />
+                <div className="login-field">
+                  <label htmlFor="login-password" className="login-field-label">
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="#1e293b" aria-hidden="true">
+                      <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
                     </svg>
-                  ) : (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M3 3l18 18" />
-                      <path d="M10.6 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.3M6.7 6.7C4.1 8.5 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.4 4.8-1.1" />
-                      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                    Password
+                  </label>
+                  <div className="login-input-wrap">
+                    <svg viewBox="0 0 20 20" width="16" height="16" fill="#64748b" className="login-input-icon" aria-hidden="true">
+                      <path d="M6 8V6a4 4 0 1 1 8 0v2h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 18H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 8h1Zm2 0h4V6a2 2 0 1 0-4 0v2Z" />
                     </svg>
-                  )}
-                </button>
-              </div>
-            </div>
+                    <input
+                      id="login-password"
+                      name="password"
+                      type={showPass ? 'text' : 'password'}
+                      value={loginPass}
+                      onChange={(e) => setLoginPass(e.target.value)}
+                      placeholder="Enter password"
+                      autoComplete="current-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="login-eye-btn"
+                      onClick={() => setShowPass((v) => !v)}
+                      aria-label={showPass ? 'Hide password' : 'Show password'}
+                      title={showPass ? 'Hide password' : 'Show password'}
+                    >
+                      {showPass ? (
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+                          <circle cx="12" cy="12" r="2.8" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 3l18 18" />
+                          <path d="M10.6 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.3M6.7 6.7C4.1 8.5 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.4 4.8-1.1" />
+                          <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             {mfaChallenge && (
               <div className="login-field">
@@ -671,8 +765,18 @@ export default function App() {
                   ? 'Sign in to Admin Console'
                   : authMode === 'register'
                     ? 'Create Customer Account'
-                    : 'Sign in to KYC Portal'}
+                    : authMode === 'otp'
+                      ? 'Verify OTP & Sign In'
+                      : 'Sign in to KYC Portal'}
             </button>
+
+            {portalMode === 'customer' && clerkEnabled && (
+              <ClerkAuthBox
+                onExchange={handleClerkExchange}
+                onError={setError}
+                disabled={loading}
+              />
+            )}
 
             <div className="login-security-note">
               <span className="login-security-caption">
@@ -725,22 +829,27 @@ export default function App() {
 
   if (auth.role === 'user' || auth.role === 'scanner') {
     return (
-      <UserPortal
-        auth={auth}
-        onLogout={handleLogout}
-        onMfaEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
-        onProfileUpdated={(profile) =>
-          setAuth((prev) => ({
-            ...prev,
-            fullName: profile?.fullName || prev.fullName,
-          }))
-        }
-      />
+      <>
+        {clerkEnabled && <ClerkSessionBridge onBindSignOut={handleBindClerkSignOut} />}
+        <UserPortal
+          auth={auth}
+          onLogout={handleLogout}
+          onMfaEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
+          onProfileUpdated={(profile) =>
+            setAuth((prev) => ({
+              ...prev,
+              fullName: profile?.fullName || prev.fullName,
+            }))
+          }
+        />
+      </>
     );
   }
 
   return (
-    <AdminConsole
+    <>
+      {clerkEnabled && <ClerkSessionBridge onBindSignOut={handleBindClerkSignOut} />}
+      <AdminConsole
       auth={auth}
       rows={rows}
       adminUsers={adminUsers}
@@ -791,5 +900,6 @@ export default function App() {
       onRagSearch={handleRagSearch}
       onMfaEnabled={() => setAuth((prev) => ({ ...prev, mfaEnabled: true }))}
     />
+    </>
   );
 }

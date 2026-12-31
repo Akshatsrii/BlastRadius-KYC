@@ -47,6 +47,7 @@ module.exports = function createApp(
     models = {},
     redisUrl = process.env.REDIS_URL || '',
     databaseMode = process.env.DATABASE_URL ? 'neon-postgres' : 'mongodb',
+    verifyClerkSession,
   } = {}
 ) {
   const Scan = models.Scan || DefaultScan;
@@ -127,7 +128,18 @@ module.exports = function createApp(
   });
 
   app.use(
-    createAuthRouter({ User, UserProfile, secret, allow, revokedTokens, otpService, presenceStore, riskCache, vaultKey })
+    createAuthRouter({
+      User,
+      UserProfile,
+      secret,
+      allow,
+      revokedTokens,
+      otpService,
+      presenceStore,
+      riskCache,
+      vaultKey,
+      verifyClerkSession,
+    })
   );
   app.use(createProfileRouter({ allow, User, UserProfile, Scan, VaultToken, riskCache, presenceStore, vaultKey }));
   app.use(
@@ -154,8 +166,12 @@ module.exports = function createApp(
   // Serve built React Security Console in production/Docker while keeping strict CSP on API routes
   const clientDist = path.join(__dirname, 'client', 'dist');
   if (fs.existsSync(path.join(clientDist, 'index.html'))) {
-    const uiCsp =
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+    const clerkEnabled = Boolean(
+      process.env.CLERK_PUBLISHABLE_KEY || process.env.VITE_CLERK_PUBLISHABLE_KEY || process.env.CLERK_SECRET_KEY
+    );
+    const uiCsp = clerkEnabled
+      ? "default-src 'self'; script-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.clerk.com https://*.googleusercontent.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com; frame-src https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://accounts.google.com; worker-src 'self' blob:; frame-ancestors 'none'"
+      : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
     app.use((req, res, next) => {
       if (req.method === 'GET') {
         res.setHeader('Content-Security-Policy', uiCsp);

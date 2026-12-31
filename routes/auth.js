@@ -3,6 +3,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const argon2 = require('argon2');
 const { rateLimit } = require('express-rate-limit');
+const { verifyToken: verifyClerkJwt, createClerkClient } = require('@clerk/backend');
 const { encryptField, decryptField } = require('../security/cryptoVault');
 const { generateSecret, verifyTotp, buildOtpAuthUri } = require('../security/totp');
 const { EXPECTED_ISSUER, EXPECTED_AUDIENCE } = require('../middleware/auth');
@@ -25,6 +26,47 @@ function isStrongPassword(pw) {
   );
 }
 
+function sanitizeUsernameSeed(raw) {
+  const cleaned = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 22);
+  return cleaned.length >= 3 ? cleaned : `user_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+async function resolveClerkIdentity(rawToken, customVerifier) {
+  if (typeof customVerifier === 'function') {
+    return customVerifier(rawToken);
+  }
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  if (!secretKey) {
+    const err = new Error('Clerk backend authentication is not configured on this server');
+    err.status = 503;
+    throw err;
+  }
+  const claims = await verifyClerkJwt(rawToken, { secretKey });
+  const clerk = createClerkClient({ secretKey });
+  const clerkUser = await clerk.users.getUser(claims.sub);
+  const primaryEmailObj =
+    clerkUser.emailAddresses?.find((e) => e.id === clerkUser.primaryEmailAddressId) ||
+    clerkUser.emailAddresses?.[0];
+  const email = primaryEmailObj?.emailAddress ? String(primaryEmailObj.emailAddress).trim().toLowerCase() : null;
+  const emailVerified = primaryEmailObj?.verification?.status === 'verified';
+  const fullName =
+    [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ').trim() ||
+    clerkUser.username ||
+    (email ? email.split('@')[0] : 'Customer');
+
+  return {
+    clerkUserId: clerkUser.id,
+    email,
+    emailVerified,
+    fullName,
+    preferredUsername: clerkUser.username || (email ? email.split('@')[0] : `clerk_${claims.sub.slice(-6)}`),
+  };
+}
+
 function createAuthRouter({
   User,
   UserProfile,
@@ -35,10 +77,21 @@ function createAuthRouter({
   presenceStore,
   riskCache,
   vaultKey,
+  verifyClerkSession,
 }) {
   const router = express.Router();
   const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30 });
   const encKey = vaultKey || secret;
+
+  router.get('/auth/config', (_req, res) => {
+    const pk = process.env.CLERK_PUBLISHABLE_KEY || process.env.VITE_CLERK_PUBLISHABLE_KEY || '';
+    const skConfigured = Boolean(process.env.CLERK_SECRET_KEY || typeof verifyClerkSession === 'function');
+    return res.json({
+      clerkEnabled: Boolean(pk && skConfigured),
+      clerkPublishableKey: pk && skConfigured ? pk : null,
+      otpChannel: otpService?.getActiveChannel ? otpService.getActiveChannel() : 'demo-sandbox',
+    });
+  });
 
   if (otpService) {
     router.post('/otp/send', loginLimit, async (req, res) => {
@@ -226,6 +279,157 @@ function createAuthRouter({
     } catch (err) {
       console.error('Login error:', err.message);
       return res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  if (otpService) {
+    router.post('/auth/otp/login', loginLimit, async (req, res) => {
+      try {
+        const { email, otp } = req.body || {};
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (!EMAIL_RE.test(cleanEmail) || !otp) {
+          return res.status(400).json({ error: 'Valid email address and 6-digit OTP code are required' });
+        }
+
+        const check = await otpService.verifyOtp({
+          identifier: cleanEmail,
+          purpose: 'login',
+          code: otp,
+        });
+        if (!check.ok) {
+          return res.status(401).json({ error: check.reason });
+        }
+
+        const user = await User.findOne({ email: cleanEmail });
+        if (!user) {
+          return res.status(404).json({ error: 'No registered customer account found for this email' });
+        }
+        if (user.role === 'admin') {
+          return res.status(403).json({ error: 'Administrator accounts must sign in via the Admin Portal with password & MFA' });
+        }
+        if (user.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
+          return res.status(423).json({ error: 'Account temporarily locked' });
+        }
+
+        await User.updateOne(
+          { username: user.username },
+          { failedLogins: 0, emailVerified: true, lastLoginAt: new Date(), $unset: { lockedUntil: 1 } }
+        );
+        if (presenceStore) {
+          await presenceStore.touch(user.username, { role: user.role, fullName: user.fullName || user.username });
+        }
+        if (riskCache) riskCache.invalidatePrefix('admin:');
+
+        const jti = crypto.randomUUID();
+        req.user = { username: user.username, role: user.role, jti };
+        return res.json({
+          token: jwt.sign(
+            { username: user.username, role: user.role, jti },
+            secret,
+            { expiresIn: '1h', issuer: EXPECTED_ISSUER, audience: EXPECTED_AUDIENCE }
+          ),
+          username: user.username,
+          fullName: user.fullName || user.username,
+          email: user.email || cleanEmail,
+          emailVerified: true,
+          role: user.role,
+          authProvider: 'email-otp',
+          mfaEnabled: Boolean(user.mfaEnabled),
+        });
+      } catch (err) {
+        console.error('OTP login error:', err.message);
+        return res.status(500).json({ error: 'Internal server error' });
+      }
+    });
+  }
+
+  router.post('/auth/clerk/exchange', loginLimit, async (req, res) => {
+    try {
+      const headerToken = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+      const clerkToken = String(req.body?.token || headerToken || '').trim();
+      if (!clerkToken) {
+        return res.status(400).json({ error: 'Clerk session token is required' });
+      }
+
+      const identity = await resolveClerkIdentity(clerkToken, verifyClerkSession);
+      if (!identity?.email) {
+        return res.status(400).json({ error: 'Clerk account must include a verified email address' });
+      }
+
+      let user = await User.findOne({ email: identity.email });
+      if (user && user.role === 'admin') {
+        return res.status(403).json({ error: 'Administrator accounts cannot sign in via customer SSO' });
+      }
+
+      if (!user) {
+        let candidateUser = sanitizeUsernameSeed(identity.preferredUsername);
+        if (await User.findOne({ username: candidateUser })) {
+          candidateUser = `${candidateUser.slice(0, 20)}_${crypto.randomBytes(2).toString('hex')}`;
+        }
+        const randomPlaceholderHash = await argon2.hash(crypto.randomBytes(32).toString('hex'));
+        user = await User.create({
+          username: candidateUser,
+          passwordHash: randomPlaceholderHash,
+          role: 'user',
+          fullName: identity.fullName,
+          email: identity.email,
+          emailVerified: Boolean(identity.emailVerified),
+          mfaEnabled: false,
+        });
+
+        if (UserProfile && typeof UserProfile.upsert === 'function') {
+          await UserProfile.upsert({
+            username: candidateUser,
+            fullName: identity.fullName,
+            kycStatus: 'pending',
+            accountVerified: false,
+          });
+        } else if (UserProfile && typeof UserProfile.create === 'function') {
+          await UserProfile.create({
+            username: candidateUser,
+            fullName: identity.fullName,
+            kycStatus: 'pending',
+            accountVerified: false,
+          });
+        }
+      } else {
+        await User.updateOne(
+          { username: user.username },
+          {
+            lastLoginAt: new Date(),
+            emailVerified: Boolean(user.emailVerified || identity.emailVerified),
+            ...(identity.fullName && !user.fullName ? { fullName: identity.fullName } : {}),
+          }
+        );
+      }
+
+      if (presenceStore) {
+        await presenceStore.touch(user.username, {
+          role: user.role,
+          fullName: user.fullName || identity.fullName,
+        });
+      }
+      if (riskCache) riskCache.invalidatePrefix('admin:');
+
+      const jti = crypto.randomUUID();
+      req.user = { username: user.username, role: user.role, jti };
+      return res.json({
+        token: jwt.sign(
+          { username: user.username, role: user.role, jti },
+          secret,
+          { expiresIn: '1h', issuer: EXPECTED_ISSUER, audience: EXPECTED_AUDIENCE }
+        ),
+        username: user.username,
+        fullName: user.fullName || identity.fullName,
+        email: identity.email,
+        emailVerified: Boolean(identity.emailVerified),
+        role: user.role,
+        authProvider: 'clerk',
+        mfaEnabled: Boolean(user.mfaEnabled),
+      });
+    } catch (err) {
+      console.error('Clerk exchange error:', err.message);
+      return res.status(err.status || 401).json({ error: err.message || 'Clerk token verification failed' });
     }
   });
 

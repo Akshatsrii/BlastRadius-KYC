@@ -40,6 +40,7 @@ function createGatewayApp({
   aiRagUrl,
   auditUrl,
   redisUrl = process.env.REDIS_URL || '',
+  verifyClerkSession,
 } = {}) {
   if (!secret || secret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
   if (!serviceSecret || serviceSecret.length < 32) {
@@ -183,6 +184,7 @@ function createGatewayApp({
       presenceStore,
       riskCache,
       vaultKey: effectiveVaultKey,
+      verifyClerkSession,
     })
   );
 
