@@ -84,6 +84,7 @@ function createDigilockerRouter({
         }
       }
       await User.updateOne({ username: result.username }, { fullName: verifiedName });
+      req.user = { username: result.username, role: 'user' };
 
       if (riskCache) {
         riskCache.invalidatePrefix('risk:');
