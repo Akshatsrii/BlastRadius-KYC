@@ -281,7 +281,7 @@ Copy [.env.example](.env.example) to `.env` for local runs, or set these in **Re
 | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | Optional | Enables AI triage/drafting via Gemini (`gemini-3.5-flash-lite`) or Claude |
 | `RESEND_API_KEY` or `BREVO_API_KEY` | Optional | REST API Email OTP (`3,000/mo` Resend or `300/day` Brevo) |
 | `GMAIL_USER` / `GMAIL_APP_PASSWORD` (or `SMTP_*`) | Optional | Real SMTP Email OTP via Nodemailer (works immediately with any Gmail App Password) |
-| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Optional | Enables Google OAuth + Email auth in Customer Portal via Clerk + `/auth/clerk/exchange` |
+| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Optional | Enables Google OAuth + Email auth in Customer Portal via Clerk + `/auth/clerk/exchange` (see [Clerk Setup Guide](docs/CLERK_SETUP.md)) |
 | `DIGILOCKER_CLIENT_ID`, `_SECRET`, `_REDIRECT_URI` | Optional | Official DigiLocker/MeriPehchaan OAuth2 PKCE; falls back to `sandbox-digilocker` |
 | `BANK_VERIFY_API_URL`, `BANK_VERIFY_API_KEY` | Optional | Live Penny-Drop webhook; IFSC lookup calls `https://ifsc.razorpay.com` automatically |
 
